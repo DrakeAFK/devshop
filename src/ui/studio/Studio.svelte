@@ -32,6 +32,7 @@
   import { terms, workingPolicy, rateTerms } from '../../game/expansion'
   import { money } from '../../game/content'
   import BlockStack from './BlockStack.svelte'
+  import Playback from './Playback.svelte'
   import Register from './Register.svelte'
   import './studio.css'
   let { shop }: { shop: Shop } = $props()
@@ -422,14 +423,21 @@
             : 'Choose a block or open Library.'}
           <button class="plain" onclick={() => editor.reset()}>Cancel</button>
         {:else}
-          <span class="row"><Save size={14} /> Autosave</span>
+          {#if editor.trace.length}
+            <Playback {editor} {canvas} />
+          {:else}
+            <span class="row"><Save size={14} /> Autosave</span>
+          {/if}
           <button
             class="link jumpPane"
             onclick={() => document.querySelector('.register')?.scrollIntoView({ block: 'start' })}
           >
             {studio.active ? 'See live shift' : 'Try your code'} ↓
-          </button><span class="grow"></span>
-          Drag the grip or tap a gap.
+          </button>
+          {#if !editor.trace.length}
+            <span class="grow"></span>
+            Drag the grip or tap a gap.
+          {/if}
         {/if}
       </div>
     </section>

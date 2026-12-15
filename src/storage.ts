@@ -4,6 +4,7 @@ import type { World } from './game/types'
 let database: IDBDatabase
 export async function load() {
   database = await new Promise<IDBDatabase>((resolve, reject) => {
+    // Keep the original database name so local careers survive the devshop rename.
     const open = indexedDB.open('software-career-sim-v2', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('games')
     open.onerror = () => reject(open.error)

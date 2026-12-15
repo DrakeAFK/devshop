@@ -6,117 +6,172 @@
     turn = 0,
     mood = 'waiting',
   }: { shop: Shop; stock: number; turn?: number; mood?: 'waiting' | 'ok' | 'missed' | 'rescued' } = $props()
-  let color = $derived(
-    shop === 'theater' ? '#9059a6' : shop === 'C01' ? '#cd5745' : shop === 'C04' ? '#398786' : '#4676ab',
-  )
-  let bakery = $derived(shop === 'C01')
-  const skins = ['#f5b578', '#ab6244', '#fbd6a0', '#da8e5f']
+
+  const storefronts = {
+    C01: { sign: 'MAPLE ST', light: '#ffb555', wall: '#683a32' },
+    theater: { sign: 'RIVERSIDE', light: '#ff95b7', wall: '#582947' },
+    C04: { sign: 'SOUTHSIDE', light: '#5bebce', wall: '#174446' },
+    C05: { sign: 'NORTH DOCK', light: '#82bfff', wall: '#283e57' },
+    inbox: { sign: '', light: '#82bfff', wall: '#283e57' },
+  }
+  const store = $derived(storefronts[shop])
+  const skins = ['#e5a06e', '#a15a3f', '#f4c791', '#cf7d51']
+  const jackets = ['#ac7844', '#368676', '#ca5e3c', '#506ca2', '#865998']
+  const stockSlots = $derived(Math.ceil((14 * stock) / venues[shop].stock))
 </script>
 
-{#snippet person(x: number, y: number, n: number, flipped = false)}
-  <g transform="translate({x},{y}) scale({flipped ? -1 : 1},1)">
-    <path
-      fill="#322738"
-      d="M-7 0v-8h-2v-11h3v-3h2v-2h-3v-4h-3v-10h3v-3H6v3h3v13H5v3H7v3h2v11H6v5h3v3H1v-7h-2v7z"
-    />
-    <path fill={skins[n % skins.length]} d="M-6-36H7v11H-3v-2h-3zM-7-14h3v5h-3zM6-15h2v6H6z" />
-    <path fill="#3c2935" d="M-8-34h2v-5H6v4H0v3h-4v4h-3zM3-33h2v4H3z" />
-    <path fill="#fff1c4" d="M4-27h3v1H4z" />
-    <path
-      fill={['#dab14b', '#60ad94', '#cc7054', '#7398c8', '#a985b7'][n % 5]}
-      d="M-4-23h7v2h2v11H-3v-6h-4v-3h3z"
-    />
-    <path fill="#534962" d="M-5-9H4v6H2v-5h-5v5h-2z" />
-    {#if n % 3 === 0}
-      <path fill="#417380" d="M-10-35v-5h3v-3H4v4h3v2h5v2z" />
-      <path fill="#71bca7" d="M-6-42h9v2h-9z" />
+{#snippet person(x: number, y: number, n: number, staff = false)}
+  <g transform="translate({x} {y}) scale({staff ? -1 : 1} 1)">
+    <!-- Feet, trousers and jacket -->
+    <path fill="#11141e" d="M-10 0v-3h4v-17H5v16h3v4H0v-17h-2V0z" />
+    <path fill="#34354a" d="M-5-19h9v15H2v-12h-5v12h-2z" />
+    <path fill="#c1b7aa" d="M-10-1h8v1h-8zM0-1h8v1H0z" />
+    <path fill="#141723" d="M-7-18v-18h3v-4h7v3h4v3h2v14H6v3H-6z" />
+    <path fill={staff ? store.light : jackets[n % jackets.length]} d="M-6-20v-13h2v-4h6v2h4v3h1v12z" />
+    <path fill="#141b2a" opacity=".5" d="M-2-23v-10h1v9h4v-8h2v11H1v2h-7v-4z" />
+    <path fill="#fff3be" opacity=".5" d="M-6-32h1v8h-1zM-5-35h3v2h-3z" />
+    <path fill={skins[n % 4]} d="M-3-23h4v4h-4zM-6-46h10v7H1v4h-4v-3h-3v-3h-1v-2h1z" />
+    <path fill="#2d2030" d="M-7-44v-4h2v-2h8v2h3v9H2v-3H0v-3h-4v1zM-5-43h1v2h-1z" />
+    {#if staff}
+      <path fill="#ffebc1" d="M-8-45v-3h3v-3h10v2h2v4zM-6-34h2v3h3v13h-6z" />
+      <path fill={store.wall} d="M-7-46h14v2H-7zM-6-28h4v2h-4z" />
+    {:else if n % 3 === 0}
+      <path fill="#348791" d="M-10-45v-2h5v-4h8v2h3v4z" />
+      <path fill="#96d2c2" d="M-5-51h7v1h-7z" />
     {:else if n % 3 === 1}
-      <path fill="#78443a" d="M-12-26v-7h3v-7h3v-3H4v3h3v4H0v4h-6v9h-4v-3z" />
-    {/if}
-    {#if mood === 'ok' && !flipped}
-      <path fill="#8b4b39" d="M6-14h13v11H6z" /><path
-        fill="#e9ae63"
-        d="M7-13h11v8H7zM10-16h2v3h-2zM15-16h2v3h-2z"
-      />
+      <path fill="#6d382e" d="M0-46h-6v-3h3v-2h6v2h3v5h3v12H4v-6H1z" />
+      <path fill="#b6683c" d="M-5-49h2v-2h6v1h-6v2h-2z" />
+    {:else}
+      <path fill="#1d263a" d="M-4-36h3l7 5h5v13H5v-12z" />
+      <path fill="#465b7b" d="M6-30h4v9H6z" />
     {/if}
   </g>
 {/snippet}
+
 <svg
-  viewBox="0 0 190 78"
+  viewBox="0 0 228 94"
   shape-rendering="crispEdges"
   role="img"
   aria-label={venues[shop].name + ' counter, ' + stock + ' ' + venues[shop].item + ' available'}
   class="pixel-counter"
 >
-  <rect width="190" height="78" fill="#e99969" />
-  <path fill="#fbc38b" d="M0 10h190v37H0z" />
-  <path fill="#844b40" d="M0 16h90v39H0zM100 16h90v39h-90z" />
-  <path fill="#3c3342" d="M3 17h84v35H3zM103 17h84v36h-84z" />
-  <path fill="#ad5c46" d="M3 33h84v3H3zM3 48h84v2H3zM103 41h84v3h-84z" />
-  <path fill="#ecac65" d="M3 33h84v1H3zM3 48h84v1H3zM104 41h83v1h-83z" />
+  <defs>
+    <linearGradient id="street" x2="0" y2="1">
+      <stop stop-color="#2e375f" /><stop offset=".6" stop-color="#967086" /><stop
+        offset=".8"
+        stop-color="#ef996b"
+      />
+    </linearGradient>
+    <radialGradient id="shopLight">
+      <stop stop-color={store.light} stop-opacity=".6" /><stop
+        offset="1"
+        stop-color={store.light}
+        stop-opacity="0"
+      />
+    </radialGradient>
+    <pattern id="brickwork" width="22" height="12" patternUnits="userSpaceOnUse">
+      <path stroke="#080f1c" stroke-width="1" d="M0 0h22M0 6h22M5 0v6M16 6v6" />
+    </pattern>
+  </defs>
+  <!-- Street outside -->
+  <rect width="228" height="94" fill="#161926" />
+  <path fill="url(#street)" d="M119 0h109v72H119z" />
+  <path fill="#444564" d="M122 61V30h18V19h9v11h10v17h7V25h4v-5h8v8h9v17h26V24h17v39z" />
+  <path fill="#22293e" d="M124 62V41h19v6h11V29h13v19h11V32h16V19h12v28h11v-5h11v23z" />
+  <path
+    fill="#f9c06c"
+    d="M142 25h3v2h-3zM156 34h2v4h-2zM161 34h3v4h-3zM181 35h4v2h-4zM197 26h3v3h-3zM202 26h2v3h-2zM197 32h3v3h-3zM214 31h7v1h-7zM167 50h4v5h-4zM199 41h4v3h-4z"
+  />
+  <path fill="#dd5b4f" d="M191 24h4v22h-4zM156 44h9v2h-9z" />
+  <path fill="#52658b" d="M120 59h108v5H120zM176 39h12v2h-12zM144 40h6v2h-6z" />
+  <path
+    fill="#151b28"
+    d="M118 0h110v7H118zM119 12h109v2H119zM160 0h3v69h-3zM204 0h3v69h-3zM119 54h109v3H119zM119 64h109v9H119z"
+  />
+  <path fill="#b8d6ff" opacity=".09" d="M164 48l25-33h13l-38 46zM208 33l13-18h5l-18 25z" />
+  <!-- Counter and back wall -->
+  <path fill={store.wall} d="M0 0h118v66H0z" />
+  <path fill="url(#brickwork)" opacity=".37" d="M0 0h118v66H0z" />
+  <path fill="#151621" d="M0 0h117v4H0zM113 0h12v63h-12zM0 6h80v48H0z" />
+  <path fill={store.light} d="M0 5h80v1H0zM0 21h80v1H0zM0 37h80v1H0zM0 51h80v1H0z" />
+  <text
+    x="40"
+    y="17"
+    text-anchor="middle"
+    font-family="IBM Plex Mono, monospace"
+    font-size="10"
+    letter-spacing="1"
+    font-weight="bold"
+    fill={store.light}
+  >
+    {store.sign}
+  </text>
+  {#if shop === 'theater'}
+    {#each Array(12) as _, i}
+      <path transform="translate({i * 7} 3)" fill="#ffe196" d="M0 0h2v2H0zM0 17h2v2H0z" />
+    {/each}
+  {:else if shop === 'C04'}
+    <g stroke="#8fe4db" stroke-width="1.4" fill="none">
+      <circle cx="90" cy="20" r="5" /><circle cx="105" cy="20" r="5" />
+      <path d="M90 20l6-7h6l-4 7h-8m8 0-4-9h-3m14 9-4-10h4" />
+    </g>
+  {:else}
+    <path fill="#181824" d="M93 0h2v9h3v3h3v3H87v-3h3V9h3z" />
+    <path fill={store.light} d="M87 15h14v2H87z" />
+    <ellipse fill="url(#shopLight)" cx="94" cy="18" rx="22" ry="20" />
+  {/if}
   {#each Array(14) as _, i}
-    {#if i < Math.ceil((stock / venues[shop].stock) * 14)}
-      <g transform="translate({6 + (i % 7) * 11} {i < 7 ? 39 : 24})">
-        {#if bakery}
-          <path fill="#cb6739" d="M0 3h2V1h5v2h2v5H0z" /><path fill="#ffcc75" d="M1 3h2V1h4v2h1v3H1z" />
-          <path fill="#fff0bc" d="M2 4h2v1H2zM5 2h1v2H5z" />
+    {#if i < stockSlots}
+      <g transform="translate({3 + (i % 7) * 11} {i < 7 ? 42 : 28})">
+        {#if shop === 'C01'}
+          <path fill="#bf6943" d="M0 3h9v6H0z" />
+          <path fill="#f2b16c" d="M0 2h9v3H0zM4 5h1v4H4z" />
+          <path fill="#fff1c6" d="M0 2h9v1H0zM2 1h2v1H2zM5 0h2v2H5z" />
         {:else if shop === 'theater'}
-          <path fill="#ffe18c" d="M0 1h10v2H9v2h1v2H0V5h1V3H0z" /><path
+          <path fill="#e4b168" d="M0 2h9v2H8v2h1v2H0V6h1V4H0z" /><path
             fill="#994074"
-            d="M2 3h4v2H2zM7 2h1v4H7z"
+            d="M2 4h3v2H2zM6 3h1v4H6z"
           />
         {:else if shop === 'C04'}
-          <path fill="#95cab0" d="M0 2h7v2h2v4H1z" /><path fill="#517981" d="M2 4h5v2H2z" />
+          <path fill={store.light} d="M0 5h1V3h2V2h4v2h2v3H0z" /><path
+            fill="#557b91"
+            d="M1 7h5v2H1zM3 3h2v2H3z"
+          />
         {:else}
-          <path fill="#d29450" d="M0 0h9v8H0z" /><path fill="#ffce88" d="M4 0h2v4H4z" />
+          <path fill="#cc753b" d="M0 3h9v6H0zM3 1h4v2H3z" /><path fill="#ffcb70" d="M0 3h9v2H0zM4 5h2v2H4z" />
         {/if}
       </g>
     {/if}
   {/each}
-  <path fill="#8c5247" d="M0 55h190v23H0z" /><path
-    fill="#ca8058"
-    d="M0 57h190v3H0zM0 66h190v2H0zM0 75h190v1H0z"
+  <ellipse fill="url(#shopLight)" cx="34" cy="32" rx="67" ry="46" opacity=".52" />
+  <path fill="#37303a" d="M0 70h228v24H0z" />
+  <path
+    fill="#161722"
+    d="M0 79h228v1H0zM0 90h228v1H0zM19 84h108v3H19zM136 84h19v2h-19zM168 82h21v2h-21zM204 85h20v2h-20z"
   />
-  <path fill="#673c3d" d="M0 62h110v10H0zM124 72h54v3h-54z" />
-  {@render person(74, 67, 2, true)}
-  {#if bakery}<path fill="#fff3cd" d="M63 34v-5h-2v-6h6v-3h10v3h7v6h-2v5z" /><path
-      fill="#edb482"
-      d="M64 32h18v2H64z"
-    />{/if}
-  <path fill="#532f35" d="M0 46h105v5h-3v17H0z" />
-  <path fill="#bd6440" d="M0 50h99v15H0z" />
-  {#each Array(9) as _, i}
-    <rect x={i * 11} y="52" width="9" height="12" fill="#dc8653" />
+  {@render person(92, 79, 2, true)}
+  <path fill="#0e131d" d="M0 56h128v5h-4v23H0zM104 41h14v11h-4v4h-6v-4h-4z" />
+  <path fill="#62dabb" d="M106 43h10v6h-10z" />
+  <path fill={store.wall} d="M0 63h121v16H0z" />
+  <path fill={store.light} d="M0 55h127v3H0zM0 62h120v1H0z" />
+  {#each Array(11) as _, i}
+    <rect x={i * 11} y="63" width="2" height="16" fill="#191927" opacity=".7" />
   {/each}
-  <path fill="#ffbf74" d="M0 46h104v3H0z" />
-  <path fill="#292538" d="M83 34h14v10h3v2H80v-3h4z" />
-  <path fill="#71ccb1" d="M85 36h10v4H85z" />
-  {#each Array(19) as _, i}
-    <path transform="translate({10 * i} 0)" fill={i % 2 ? color : '#fff1c8'} d="M0 0h10v11H8v2H2v-2H0z" />
-    <rect x={10 * i} y="9" width="10" height="2" fill="#401e32" opacity=".2" />
-  {/each}
-  <path fill="#f9b96e" d="M151 13v10h-5v3h12v-3h-5V13zM25 13v9h-5v3h12v-3h-5v-9z" />
   {#key turn}
     <g class="at-till">
-      {@render person(122, 71, turn + 1, true)}
+      {@render person(143, 85, turn + 1)}
       {#if mood !== 'waiting'}
-        <rect
-          x="107"
-          y="15"
-          width="27"
-          height="11"
-          rx="2"
-          fill={mood === 'ok' ? '#99e2b0' : mood === 'missed' ? '#ffa17d' : '#ecc187'}
+        <path
+          fill={mood === 'ok' ? '#68eebb' : mood === 'missed' ? '#ff8973' : '#ffbe47'}
+          d="M133 12h21v14h-8l-3 3-3-3h-7z"
         />
         <path
-          fill="#342832"
-          d={mood === 'ok'
-            ? 'M114 20h3v2h2v-2h2v-2h2v-2h3v3h-2v2h-2v2h-2v2h-3v-2h-3z'
-            : 'M119 16h3v5h-3zM119 22h3v2h-3z'}
+          fill="#141821"
+          d={mood === 'ok' ? 'M138 19l2-2 3 3 5-5 2 2-7 7z' : 'M142 14h3v6h-3zM142 21h3v3h-3z'}
         />
       {/if}
     </g>
   {/key}
-  {@render person(153, 69, turn + 3, true)}
-  {@render person(178, 72, turn + 4, true)}
+  {@render person(177, 83, turn + 3)}
+  {@render person(212, 86, turn + 4)}
 </svg>

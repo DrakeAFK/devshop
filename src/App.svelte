@@ -72,34 +72,41 @@
 
 {#if game.loaded}
   <header>
+    <button class="brand plain" aria-label="devshop home" onclick={() => game.go('Workspace')}>
+      <img src="/devshop.svg" width="29" height="29" alt="" />
+      <span>devshop</span>
+    </button>
     <div class="clock row">
       {#if w.minute % 1440 >= 1140 || w.minute % 1440 < 360}<Moon color="#b7b9e4" size={24} />{:else}<Sun
           class="gold"
           size={25}
-          fill="#ffc669"
+          fill="currentColor"
         />{/if}
       <b>Day {day(w.minute)}</b> <span class="mono">{time(w.minute)}</span>
     </div>
-    <div class="play row">
-      {#each [0, 1, 4, 16] as const as speed}
-        <button
-          class:chosen={w.speed === speed}
-          aria-label={speed ? speed + '× speed' : 'Pause'}
-          title={speed ? speed + '×' : 'Pause'}
-          onclick={() => game.send({ type: 'speed', speed })}
-        >
-          {#if speed}{speed}×{:else}<Pause size={15} fill="currentColor" />{/if}
-        </button>
-      {/each}
+    <div class="transport row">
+      <div class="play row">
+        {#each [0, 1, 4, 16] as const as speed}
+          <button
+            class:chosen={w.speed === speed}
+            aria-pressed={w.speed === speed}
+            aria-label={speed ? speed + '× speed' : 'Pause'}
+            title={speed ? speed + '×' : 'Pause'}
+            onclick={() => game.send({ type: 'speed', speed })}
+          >
+            {#if speed}{speed}×{:else}<Pause size={15} fill="currentColor" />{/if}
+          </button>
+        {/each}
+      </div>
+      <button class="quiet jump" onclick={() => game.send({ type: 'advance', minutes: 60 })}>+1h</button>
+      <button
+        class="quiet jump"
+        title={'Advance ' + duration(nextEvent(w) - w.minute)}
+        onclick={() => game.send({ type: 'advance', minutes: 'next' })}
+      >
+        <StepForward size={15} /> Next event
+      </button>
     </div>
-    <button class="quiet jump" onclick={() => game.send({ type: 'advance', minutes: 60 })}>+1h</button>
-    <button
-      class="quiet jump"
-      title={'Advance ' + duration(nextEvent(w) - w.minute)}
-      onclick={() => game.send({ type: 'advance', minutes: 'next' })}
-    >
-      <StepForward size={15} /> Next event
-    </button>
     <div class="grow"></div>
     <button class="plain balance" onclick={() => game.go('Ledger')} title="Cash">
       <Wallet size={18} /><b class:danger={w.cash < 0} class="mono">{money(w.cash)}</b>
@@ -118,7 +125,11 @@
   <div class="shell">
     <nav>
       {#each Object.entries(links) as [name, Icon]}
-        <button class:current={game.view === name} onclick={() => game.go(name as View)}>
+        <button
+          aria-current={game.view === name ? 'page' : undefined}
+          class:current={game.view === name}
+          onclick={() => game.go(name as View)}
+        >
           <Icon size={22} strokeWidth={1.8} />{name}
           {#if (name === 'Studio' && w.studio.active) || (name === 'Jobs' && alerts.length)}<i></i>{/if}
         </button>
@@ -146,7 +157,7 @@
     </div>
     {#if game.drawer === 'settings'}
       <p>
-        Autosaved on this device. Time pauses when you leave. Export a copy before changing browsers or ports.
+        Autosaved on this device. Time pauses when you leave. Export a copy before switching devices or sites.
       </p>
       <div class="stack">
         <button onclick={() => game.save()}><Save />Save now · {game.status}</button>

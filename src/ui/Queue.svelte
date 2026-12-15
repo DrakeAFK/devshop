@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UserRound, Bot, ChevronRight } from '@lucide/svelte'
+  import { UserRound, CircuitBoard, ChevronRight } from '@lucide/svelte'
   import { game } from '../session.svelte'
   import { agents, duration } from '../game/content'
   import { slotFree, taskName } from '../game/systems'
@@ -13,7 +13,7 @@
 <div class="queue">
   {#each w.tasks as t}
     <button class="line row plain full" onclick={() => open(t)}>
-      {#if t.worker === 'me'}<UserRound />{:else}<Bot />{/if}
+      {#if t.worker === 'me'}<UserRound />{:else}<CircuitBoard />{/if}
       <span class="grow">
         <b>{taskName(t.work)}</b><small>
           {t.worker === 'me' ? 'You' : agents[t.worker].name}
@@ -31,7 +31,7 @@
     </div>
     {#each w.plans as a}
       <div class="row line">
-        <span class="badge violet"><Bot size={21} /></span><span class="grow">
+        <span class="badge violet"><CircuitBoard size={21} /></span><span class="grow">
           <b>{agents[a].name}</b><small>{w.credits[a]} / {agents[a].credits} credits</small>
         </span><span class="status">
           {!slotFree(w, a) ? 'On shift' : w.credits[a] ? 'Available' : 'Resting'}

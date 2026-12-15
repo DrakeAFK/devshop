@@ -4,7 +4,16 @@
   import { venues, forecast, hosting } from '../game/studio'
   import { workingPolicy, updateCount } from '../game/expansion'
   import { usage } from '../game/systems'
-  import { Bot, Laptop, Monitor, Server, MemoryStick, Cloud, Star, GraduationCap } from '@lucide/svelte'
+  import {
+    CircuitBoard,
+    Laptop,
+    Monitor,
+    Server,
+    MemoryStick,
+    Cloud,
+    Star,
+    GraduationCap,
+  } from '@lucide/svelte'
   import Queue from './Queue.svelte'
   let w = $derived(game.world)
   let upgrades = $derived(updateCount(w))
@@ -116,7 +125,7 @@
         {#each keys(agents) as a}
           {@const agent = agents[a]}
           <div class="line shop row wrap">
-            <span class="badge violet"><Bot /></span>
+            <span class="badge violet"><CircuitBoard /></span>
             <div class="grow">
               <h3>{agent.name} · {money(agent.cost)}/day</h3>
               <small>

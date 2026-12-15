@@ -1,4 +1,4 @@
-import type { Block, Op, Place, Program, Trigger } from '../../game/blocks'
+import type { Block, Frame, Op, Place, Program, Trigger } from '../../game/blocks'
 import { flatten, rearrange, palette } from '../../game/blocks'
 import { copy } from '../../game/runtime'
 import { isService, paletteFor } from '../../game/services'
@@ -38,7 +38,10 @@ export class Editor {
   moving = $state<number | null>(null)
   dragging = $state<Op | number | null>(null)
   over = $state('')
-  highlighted = $state<number | null>(null)
+  trace = $state.raw<Frame[]>([])
+  frame = $state(0)
+  playing = $state(false)
+  highlighted = $derived(this.trace[this.frame]?.id)
   history = $state.raw<Program[]>([])
   future = $state.raw<Program[]>([])
   draft = $derived(game.world.studio.apps[this.shop].draft)
@@ -55,7 +58,6 @@ export class Editor {
   event(key: Trigger) {
     this.current = key
     this.reset()
-    this.highlighted = null
   }
   write(next: Program | null, remember = true) {
     if (!next) return game.tell('That stack won’t fit. Keep branches within 5 levels and 64 blocks.', true)
@@ -66,7 +68,6 @@ export class Editor {
         this.history = [...this.history.slice(-39), prior]
         this.future = []
       }
-      this.highlighted = null
       this.reset()
     }
   }

@@ -1,4 +1,6 @@
-# Software career simulator
+# devshop
+
+![devshop workshop at sunset](public/devshop-share.png)
 
 A single-player browser game. Start with a used notebook, $180 and a free remote agent. Build software with visual blocks, work paid shifts and turn your best releases into a business. Returning customers may ask you to change the apps they use.
 
@@ -17,7 +19,7 @@ For a phone on the same Wi-Fi, use `npm run dev -- --host` and open Vite’s Net
 
 ## Play a Studio shift
 
-1. Open [Studio](http://127.0.0.1:5173/#studio) or select it in the sidebar. At Maple Street Bakery, press **Order** with the default quantity of two. Check the receipt and step through the highlighted blocks. Try one box and try an order larger than the stock on hand.
+1. Open [Studio](http://127.0.0.1:5173/#studio) or select it in the sidebar. At Maple Street Bakery, press **Order** with the default quantity of two. Use **Watch run** below the blocks to follow the order. Pause or step through the changes in stock and payment. Playback reads the recorded result without placing another order. Try one box and try an order larger than the stock on hand.
 2. Edit the blocks directly. Drag from the palette or tap a plus to insert above a block. Tap a grip and a gap to move a stack. Use **Replay last input** to retry with the original inventory. Practice is free. For projects with two events, use the numbered script tabs above the blocks. Bike rentals need a script for bikes going out and another for bikes coming back. Both share stock.
 3. Choose **Plan paid shift**. Compare the forecast as you switch computers or add agent backup. Orange groups exceed machine capacity. **Start paid shift** sends six groups through your code. The automatic clock pauses on the first missed request. Replay it in practice, edit the blocks and use **Publish fix & resume** on Live shift. Earlier mistakes still affect pay.
 4. Earn 4★ with no unresolved code errors to deliver the app. Each regular or rush shift pays separately at close. For example, a perfect bakery shift pays $95. A perfect rush pays another $190. Renting six cloud slots costs $54 once at the start, so the two shifts together add $231 to your balance. The rental ends with the shift.
@@ -41,8 +43,6 @@ For a phone on the same Wi-Fi, use `npm run dev -- --host` and open Vite’s Net
 
 **Controls.** At 1× one real second advances one game minute. Next event jumps to the next scheduled event. Change script values inline. Use the grip to move a stack, plus to insert and Undo to reverse edits. How to play is available inside Studio.
 
-**Fresh career.** This build starts a new save once, in a separate browser database. Earlier exports are incompatible. Regular reloads keep your new progress.
-
 **Saves.** Use one tab per game. Successful commands autosave to IndexedDB with one prior slot. Reloading resumes paused. Settings includes manual save, JSON export/import and a confirmed reset. Export before clearing browser storage or changing browser, hostname or port. Use fictional data in previews.
 
 ## Verify
@@ -56,4 +56,15 @@ npm run preview
 
 The static production build goes to `dist/`. The preview server normally uses a different port and a separate browser save.
 
-See [developer notes](DEV_NOTES.md) for simulation rules, verification and limitations, and the [original handoff](software-career-sim-codex-handoff.md) for the design.
+## Deploy on Cloudflare Pages
+
+Connect the repository via Git integration, select the production branch and leave the root at the repository default. Choose **None** for the framework preset and enter these [build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/).
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+This is a Vite app using Svelte. The [build image](https://developers.cloudflare.com/pages/configuration/build-image/) reads the Node version from `.node-version`. Pages provides `CF_PAGES_URL` for the link preview image. No secrets, database, server functions or custom environment variables are required.
+
+Progress stays in the browser on the address where you played. To move a local career to the published site, export the save from Settings on the local game and import it on the new site.

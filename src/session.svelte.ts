@@ -106,7 +106,7 @@ class Session {
   export() {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([serialize(this.world)], { type: 'application/json' }))
-    link.download = 'career-save.json'
+    link.download = 'devshop-save.json'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 5000)
   }

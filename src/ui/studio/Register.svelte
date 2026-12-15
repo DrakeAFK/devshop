@@ -8,7 +8,6 @@
     Star,
     CircleCheck,
     CircleAlert,
-    ChevronLeft,
     ChevronRight,
     Pause,
     Rocket,
@@ -99,7 +98,6 @@
   let rig = $state<Rig>(untrack(() => game.world.dev))
   let agent = $state<Agent | null>(null)
   let trial = $state<ReturnType<typeof serve>>()
-  let frame = $state(-1)
   let turn = $state(0)
   let showReview = $state(
     untrack(() => game.entry === 'report' && app.report?.policy.revision === policy.revision),
@@ -172,13 +170,22 @@
     trial = serve(shop, app.draft, till, input)
     till = trial.after
     turn++
-    step(0)
   }
-  function step(index: number) {
-    const trace = trial?.run.trace || []
-    frame = Math.min(trace.length - 1, Math.max(0, index))
-    editor.highlighted = trace[frame]?.id ?? null
-  }
+
+  // Playback reads the recorded values. It never submits a second order.
+  let stale = $derived(
+    previousScript !== JSON.stringify(app.draft) ||
+      (isService(shop) && JSON.stringify(request) !== JSON.stringify(example?.input)),
+  )
+  $effect(() => {
+    editor.playing = false
+    editor.frame = 0
+    editor.trace =
+      panel === 'practice' && example?.input.event === editor.current && !stale
+        ? (trial?.run.trace ?? [])
+        : []
+  })
+
   function replay(r: Receipt) {
     if (active) game.send({ type: 'speed', speed: 0 })
     if (r.cause === 'capacity')
@@ -201,7 +208,6 @@
     price = venue.price
     trial = undefined
     example = undefined
-    editor.highlighted = null
   }
   function compareMachines() {
     game.entry = busy ? 'rush' : 'shift'
@@ -210,7 +216,6 @@
   function launch() {
     if (game.send({ type: 'openShift', shop, rig, agent, busy }).ok) {
       showReview = true
-      editor.highlighted = null
     }
   }
   function pause() {
@@ -315,51 +320,28 @@
         </div>
       {/if}
       {#if trial && example && example.input.event === editor.current}
-        {@const stale =
-          previousScript !== JSON.stringify(app.draft) ||
-          (isService(shop) && JSON.stringify(request) !== JSON.stringify(example.input))}
-        {@const trace = trial.run.trace}
-        {@const current = trace[frame]}
         <div class="result" class:missed={!!trial.issue} role="status">
           {#if stale}<small>Previous run · code or input changed</small>{/if}
           <div class="row">
             {#if trial.issue}<CircleAlert size={15} />{:else}<CircleCheck size={15} />{/if}
             <span>{trial.detail}</span>
           </div>
-          {#if trial.issue}<small>No changes saved. Edit the blocks, then replay.</small>{/if}
+          {#if trial.issue}<small>Edit the blocks, then replay this input.</small>{/if}
           <button class="link" onclick={() => example && replay(example)}>
             Replay last input <RotateCcw size={13} />
           </button>
         </div>
-        {#if current && !stale}
-          <div class="traceControl">
-            <div class="row between">
-              <span class="meta">Step {frame + 1}/{trace.length}</span>
-              <b>{current.text}</b>
-              <div class="row">
-                <button
-                  title="Previous step"
-                  aria-label="Previous step"
-                  disabled={frame === 0}
-                  onclick={() => step(frame - 1)}
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  title="Next step"
-                  aria-label="Next step"
-                  disabled={frame >= trace.length - 1}
-                  onclick={() => step(frame + 1)}
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-            <div class="meta">
-              {#if isService(shop)}Total {current.total} · Memory {current.memory}{:else}Stock {current.stock} ·
-                Total {current.total} · Paid ${current.payment} · Mem {current.memory}{/if}
-            </div>
-          </div>
+        {#if editor.trace.length}
+          <button
+            class="link jumpPane"
+            onclick={() => {
+              editor.frame = 0
+              editor.playing = true
+              document.querySelector('.codeBox')?.scrollIntoView({ block: 'end' })
+            }}
+          >
+            ↑ Watch the blocks
+          </button>
         {/if}
       {:else}
         <p class="tip">
@@ -367,17 +349,18 @@
             Conditions use 1 for yes and 0 for no. Try different inputs, then step through your blocks.
           {:else}
             {!eventName(shop, 'return')
-              ? 'Press Order to try a sale. The highlighted blocks show how your app calculated the price.'
+              ? 'Try an order, then watch how each block changes the receipt.'
               : 'Use the two script tabs above your blocks. Each event runs its own code.'}
           {/if}
         </p>
       {/if}
-      {#if !active && guidance}
+      {#if !active && guidance && !trial?.issue}
         <small class="nextTip">
-          {trial && !trial.issue && previousScript === JSON.stringify(app.draft)
-            ? 'That worked. Try it with customers.'
-            : 'Practice is free.'} A paid shift runs {forecast(shop, false, policy.revision).total} requests through
-          your code. Earn 4★ to deliver and unlock more work.
+          {#if trial && !trial.issue && !stale}That worked. Try it with customers.{' '}{/if}A paid shift runs {forecast(
+            shop,
+            false,
+            policy.revision,
+          ).total} requests through your code. Earn 4★ to deliver and unlock more work.
         </small>
       {/if}
       {#if missing && !active && missing !== editor.current}
