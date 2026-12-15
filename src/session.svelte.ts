@@ -1,0 +1,114 @@
+import { workingPolicy } from './game/expansion'
+import type { Shop } from './game/studio'
+import type { Command } from './game/types'
+import { applyCommand, createWorld } from './game/world'
+import { load, save } from './storage'
+import { deserialize, serialize } from './game/save'
+
+export type View = 'Studio' | 'Workspace' | 'Jobs' | 'Operations' | 'Market' | 'Ledger' | 'Skills'
+class Session {
+  shop = $state<Shop>('C01')
+  entry = $state<'practice' | 'shift' | 'income' | 'report' | 'rush'>('practice')
+  world = $state(createWorld())
+  view = $state<View>('Workspace')
+  live = $state(false)
+  drawer = $state<'settings' | 'notices' | null>(null)
+  status = $state('Loading')
+  toast = $state('')
+  error = $state(false)
+  loaded = $state(false)
+  private timer?: number
+  private count = 0
+  async init() {
+    try {
+      const prior = await load()
+      if (prior) this.world = prior
+      this.shop =
+        this.world.studio.active?.shop ??
+        this.world.studio.lastOpened ??
+        this.world.studio.reviews[0]?.shop ??
+        'C01'
+      this.status = 'Saved'
+    } catch {
+      this.status = 'Save error'
+      this.tell('Local save unavailable or corrupt. You can still export JSON.', true)
+    }
+    if (location.hash === '#studio') this.open(this.shop)
+    this.loaded = true
+  }
+  tell(message: string, error = false) {
+    if (!message) return
+    this.toast = message
+    this.error = error
+    clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => (this.toast = ''), error ? 5500 : 3400)
+  }
+  async save() {
+    const n = ++this.count
+    this.status = 'Saving'
+    try {
+      await save(this.world)
+      if (n === this.count) this.status = 'Saved'
+    } catch {
+      this.status = 'Save error'
+    }
+  }
+  send = (c: Command) => {
+    const outcome = applyCommand(this.world, c)
+    if (outcome.ok) void this.save()
+    this.tell(outcome.message, !outcome.ok)
+    return outcome
+  }
+  open = (shop: Shop, entry?: 'practice' | 'shift' | 'income' | 'report' | 'rush') => {
+    const active = this.world.studio.active
+    this.shop = active?.shop ?? shop
+    const app = this.world.studio.apps[this.shop]
+    this.entry = active
+      ? 'shift'
+      : (entry ??
+        (app.report &&
+        app.report.policy.revision === workingPolicy(app).revision &&
+        JSON.stringify(app.draft) === JSON.stringify(app.version)
+          ? 'report'
+          : 'practice'))
+    this.view = 'Studio'
+    this.drawer = null
+    document.querySelector('main')?.scrollTo(0, 0)
+    window.scrollTo(0, 0)
+  }
+  go = (view: View) => {
+    if (view === 'Studio') return this.open(this.shop)
+    this.view = view
+    this.drawer = null
+    this.live = false
+    document.querySelector('main')?.scrollTo(0, 0)
+    window.scrollTo(0, 0)
+  }
+  replace(text?: string) {
+    try {
+      const w = text !== undefined ? deserialize(text) : createWorld()
+      if (
+        !confirm(
+          text
+            ? 'Replace your current game with the imported save?'
+            : 'Start a new game and replace your current save?',
+        )
+      )
+        return
+      this.world = w
+      this.shop = w.studio.active?.shop ?? w.studio.lastOpened ?? w.studio.reviews[0]?.shop ?? 'C01'
+      this.go('Workspace')
+      void this.save()
+    } catch {
+      this.tell('Cannot read this save. Your current game is unchanged.', true)
+    }
+  }
+  export() {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([serialize(this.world)], { type: 'application/json' }))
+    link.download = 'career-save.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000)
+  }
+}
+export const game = new Session()
