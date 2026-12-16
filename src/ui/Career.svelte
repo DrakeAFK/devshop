@@ -2,8 +2,11 @@
   import { game } from '../session.svelte'
   import { keys, agents, devices, money, equipment, stamp, sale, skills, day } from '../game/content'
   import { venues, forecast, hosting } from '../game/studio'
-  import { workingPolicy, updateCount } from '../game/expansion'
+  import { workingPolicy } from '../game/expansion'
+  import { isWarehouse } from '../game/warehouseCatalog'
+  import { scenarios } from '../game/warehouse'
   import { usage } from '../game/systems'
+  import { milestones } from '../game/community'
   import {
     CircuitBoard,
     Laptop,
@@ -16,11 +19,25 @@
   } from '@lucide/svelte'
   import Queue from './Queue.svelte'
   let w = $derived(game.world)
-  let upgrades = $derived(updateCount(w))
+  let dailyAgents = $derived(w.plans.reduce((n, a) => n + agents[a].cost, 0))
+  let weekly = $derived(7700 + 7 * dailyAgents)
+  let bills = $derived(Math.floor((day(w.minute) - 1) / 7) * 7 + 8)
+  let comparing = $derived(
+    !w.studio.active && !w.freight.active && (game.entry === 'shift' || game.entry === 'rush'),
+  )
   let peak = $derived(
-    forecast(game.shop, game.entry === 'rush', workingPolicy(w.studio.apps[game.shop]).revision).peak,
+    isWarehouse(game.shop)
+      ? scenarios[game.shop].peak
+      : forecast(game.shop, game.entry === 'rush', workingPolicy(w.studio.apps[game.shop]).revision).peak,
   )
   let tab = $state('Equipment')
+  const practice = {
+    Web: 'Deliver the theater or your own quote inbox.',
+    Data: 'Deliver a checkout or meet a warehouse performance target.',
+    Operations: 'Take on a sorting contract or your first rush at a shop.',
+    Orchestration: 'Deliver a first shift with an agent covering an error or an overloaded machine.',
+    Business: 'Launch the quote inbox or earn $180 in one night from live software.',
+  }
   const lessons = {
     Web: 'A paid shift rents capacity once. Running a live app on the cloud costs money every night.',
     Data: 'Check that an entire order fits before you change stock. Each return should restore the exact quantity that left.',
@@ -48,11 +65,16 @@
     {:else}<div class="row"><Star class="gold" size={17} />{w.rep} reputation</div>{/if}
   </div>
   {#if game.view === 'Market'}
-    {#if !w.studio.active && (game.entry === 'shift' || game.entry === 'rush')}
+    {#if comparing}
       <button class="link" onclick={() => game.open(game.shop, game.entry)}>← Return to shift setup</button>
     {/if}
+    <div class="budget row between wrap">
+      <b>{money(w.cash)} available</b>
+      <span>Day {bills} · $77 in bills</span>
+      <span>Agents · {money(dailyAgents)}/day</span>
+    </div>
     {#if tab === 'Equipment'}
-      {#if !w.studio.active && (game.entry === 'shift' || game.entry === 'rush')}
+      {#if comparing}
         <section class="pad">
           <b>{venues[game.shop].title} · peak {peak} at once</b>
           <small>
@@ -62,8 +84,7 @@
         </section>
       {/if}
       <section>
-        {#each keys(equipment) as item}
-          {@const locked = item === 'rack' && upgrades < 2}
+        {#each keys(equipment).sort((a, b) => equipment[a].cost - equipment[b].cost) as item}
           {@const owned = w.owned.includes(item)}
           {@const product = equipment[item]}
           <div class="line shop row wrap">
@@ -83,10 +104,20 @@
                     ? 'Dedicated hosting & shifts'
                     : 'Work, shifts & hosting'} · up to {Math.min(d.maxRam - 1, d.maxSlots * 3)} simultaneous requests
                 </small>
-                {#if locked}<small class="gold">
-                    Deliver two updates · {upgrades}/2
+                {#if owned}<small class="cash">
+                    {d.ram} GB and {d.slots}
+                    {d.slots === 1 ? 'slot' : 'slots'} in use
                   </small>{/if}
-                {#if owned}<small class="cash">{d.ram} GB and {d.slots} slots in use</small>{/if}
+              {/if}
+              {#if !owned}
+                {@const left = w.cash - product.cost}
+                <small class:gold={left >= 0 && left < weekly}>
+                  {left < 0
+                    ? money(-left) + ' short'
+                    : money(left) +
+                      ' left after purchase' +
+                      (left < weekly ? ' · under one week of bills and agent fees' : '')}
+                </small>
               {/if}
             </div>
             {#if owned}
@@ -107,7 +138,7 @@
             {:else}
               <button
                 class="primary"
-                disabled={locked || w.cash < product.cost}
+                disabled={w.cash < product.cost}
                 onclick={() => game.send({ type: 'buy', item })}
               >
                 Buy · {money(product.cost)}
@@ -129,19 +160,22 @@
             <div class="grow">
               <h3>{agent.name} · {money(agent.cost)}/day</h3>
               <small>
-                {a === 'review' || w.skills.Orchestration >= 40
-                  ? 'Rescues cost 1 credit.'
+                {a === 'review'
+                  ? 'Test regular and rush drafts or look for the toughest warehouse run in the next week. Each check costs 8 credits.'
                   : a === 'pro'
-                    ? 'Can handle two simultaneous problems at 2 credits each.'
-                    : 'Covers one mistake or overflow per group at 2 credits.'}
+                    ? 'Handles two simultaneous overflows. Clears warehouse jams for fewer credits.'
+                    : 'Covers one mistake or overflow per group. Can clear warehouse jams and prepare backup routes.'}
               </small><small>
-                {w.credits[a]}/{agent.credits} credits · {agent.slots} concurrent · up to {agent.slots} rescues
-                per group
+                {w.credits[a]}/{agent.credits} credits · up to {agent.slots} rescues per group · {a ===
+                  'review' || w.skills.Orchestration >= 40
+                  ? '1 credit'
+                  : '2 credits'} per rescue
               </small>
             </div>
             {#if a === 'free'}<span class="status">Included</span>
             {:else}<button
                 class:primary={!w.plans.includes(a)}
+                disabled={!w.plans.includes(a) && w.cash < agent.cost}
                 onclick={() => game.send({ type: 'plan', agent: a })}
               >
                 {w.plans.includes(a) ? 'Cancel plan' : 'Subscribe · ' + money(agent.cost)}
@@ -161,7 +195,7 @@
             <h3>Rent for one shift</h3>
             <small>Handle the largest group in full. Pay once when you start.</small>
           </div>
-          <b>{w.skills.Web >= 40 ? '$8' : '$9'} per slot</b>
+          <b>{w.skills.Web >= 40 ? '$4' : '$5'} per slot</b>
         </div>
         <div class="line shop row">
           <span class="badge"><Monitor /></span>
@@ -197,8 +231,8 @@
         </div>
       </section>
       <p>
-        Each correct request earns money. Only requests that fit on your machine can be processed. Peak demand
-        doubles on every third day.
+        Managed checkouts pay $0.60 per request below 80% service. Market days double base traffic. Warehouses
+        pay a share of line profit.
       </p>
       <button onclick={() => game.go('Operations')}>Manage daily income</button>
     {/if}
@@ -209,11 +243,8 @@
         <h2 class="cash mono">{money(w.cash)}</h2>
       </div>
       <p>
-        Contract income · {money(w.income)} / $1,000. Weekly living and internet bills of $77 are due on Day {Math.floor(
-          (day(w.minute) - 1) / 7,
-        ) *
-          7 +
-          8} at midnight.
+        Contract income · {money(w.income)} / $1,000. Weekly living and internet bills of $77 are due on Day {bills}
+        at midnight. Fixed costs including agents total {money(weekly)} per week, before power and cloud fees.
       </p>
       {#if w.cash < 0}<p class="danger">Bills carried as debt. Take a no-cost repair shift in Jobs.</p>{/if}
       {#each w.ledger as e}<div class="line row">
@@ -224,10 +255,24 @@
     </section>
   {:else}
     {#if w.tasks.length}<section><Queue /></section>{/if}
-    <p>
-      Earn XP by doing new work or studying each lesson once. Abilities unlock at 40 XP. Level thresholds are
-      0, 40, 100 and 200 XP.
-    </p>
+    <section class="pad goals">
+      <h2>Career milestones</h2>
+      <small>Follow any path or mix them. Your workspace shows the closest unfinished milestone.</small>
+      <div class="tracks">
+        {#each milestones(w) as m}
+          <div class="track">
+            <div class="row between wrap">
+              <b>{m.title}</b><span class:cash={m.progress >= 1}>
+                {m.progress >= 1 ? 'Achieved' : m.value}
+              </span>
+            </div>
+            <span class="meter"><span style:width={Math.min(100, m.progress * 100) + '%'}></span></span>
+            <small>{m.goal}</small>
+          </div>
+        {/each}
+      </div>
+    </section>
+    <p>Learn by doing paid work, or study each lesson once for 20 XP. New abilities open at 40 XP.</p>
     <section>
       {#each keys(skills) as skill}
         {@const xp = w.skills[skill]}
@@ -239,6 +284,9 @@
               ).length + 1} · {xp} XP
             </h3>
             <small class:cash={xp >= 40}>{xp >= 40 ? 'Unlocked' : '40 XP'} · {skills[skill]}</small>
+            {#if xp < 40}
+              <small>{practice[skill]}</small>
+            {/if}
             <details>
               <summary>Read lesson</summary>
               <p>{lessons[skill]}</p>
@@ -253,3 +301,41 @@
     </section>
   {/if}
 </div>
+
+<style>
+  .goals h2 {
+    margin-bottom: 4px;
+  }
+  .tracks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px 24px;
+    margin-top: 17px;
+  }
+  .track {
+    font-size: 14px;
+  }
+  @media (max-width: 760px) {
+    .tracks {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .track .row span {
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .track .meter {
+    width: 100%;
+    margin: 6px 0;
+  }
+  .budget {
+    border-inline-start: 2px solid var(--cash);
+    color: var(--dim);
+    font-size: 13px;
+    padding: 8px 14px;
+    background: #1b2528;
+  }
+  .budget b {
+    color: var(--cash);
+  }
+</style>

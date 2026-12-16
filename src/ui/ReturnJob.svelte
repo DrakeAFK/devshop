@@ -2,6 +2,7 @@
   import { game } from '../session.svelte'
   import { terms, rateTerms } from '../game/expansion'
   import { venues, forecast, hostLabel, type Shop } from '../game/studio'
+  import { extraDemand } from '../game/community'
   import { money } from '../game/content'
   import { ArrowRight, GitPullRequest } from '@lucide/svelte'
   let { shop }: { shop: Shop } = $props()
@@ -24,7 +25,7 @@
   {#if live}
     {@const demand =
       forecast(shop, true, req.policy.revision).peak +
-      (shop === 'inbox' ? game.world.studio.audience.shops - 1 : 0)}
+      (shop === 'inbox' ? game.world.studio.audience.shops - 1 : extraDemand(game.world, shop))}
     <small class:gold={live.host !== 'cloud' && demand > live.lanes}>
       {hostLabel(live.host)} · live v{live.policy.revision} · {live.host === 'cloud'
         ? 'scales automatically'
@@ -34,7 +35,7 @@
   {/if}
   <div class="row wrap between offerActions">
     <small class="grow">
-      Day {req.date} · {plan.total} requests · peak {plan.peak} · {money(plan.fee)} regular shift
+      Day {req.date} · {plan.total} requests · peak {plan.peak} · one-time fee
     </small>
     {#if !app.otherDraft}
       <button
@@ -46,7 +47,7 @@
       </button>
     {/if}
     <button
-      disabled={!!game.world.studio.active}
+      disabled={!!game.world.studio.active || !!game.world.freight.active}
       onclick={() => {
         if (app.updating || game.send({ type: 'updateJob', shop }).ok) game.open(shop, 'practice')
       }}

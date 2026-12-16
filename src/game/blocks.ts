@@ -1,8 +1,31 @@
 // Portable block language shared by the interactive counter and paid shifts.
 export type Trigger = 'order' | 'return'
-export type Variable = 'stock' | 'total' | 'memory'
+export const sensors = [
+  'destination',
+  'weight',
+  'urgent',
+  'timeLeft',
+  'queueA',
+  'queueB',
+  'queueC',
+  'openA',
+  'openB',
+  'openC',
+  'attempts',
+  'waiting',
+  'clock',
+] as const
+export type Sensor = (typeof sensors)[number]
+export type Route = 'A' | 'B' | 'C' | 'hold'
+export const routes: Record<Route, string> = { A: 'Bay A', B: 'Bay B', C: 'Bay C', hold: 'Hold & retry' }
+// Named registers are part of the blocks themselves. A copied stack keeps its
+// references and any new name starts at zero in the next run.
+export type Named = `$${string}`
+export const isNamed = (key: unknown): key is Named =>
+  typeof key === 'string' && /^\$[a-zA-Z][a-zA-Z0-9_]{0,14}$/.test(key)
+export type Variable = 'stock' | 'total' | 'memory' | Named
 export const reporters = ['quantity', 'price', 'stock', 'total', 'memory', 'paid', 'valid', 'staff'] as const
-export type Value = (typeof reporters)[number] | number
+export type Value = (typeof reporters)[number] | number | Sensor | Named
 export const operators = ['=', '+', '−', '×', '÷'] as const
 export const comparisons = ['≥', '>', '=', '<', '≤', '≠'] as const
 export type Operator = (typeof operators)[number]
@@ -18,13 +41,22 @@ type Action = {
 }[keyof typeof actions]
 export type Block = { id: number } & (
   | Action
-  | { op: 'if'; left: Value; compare: Comparison; right: Value; yes: Block[]; no: Block[] }
+  | { op: 'route'; route: Route }
+  | {
+      op: 'if'
+      also?: { join: 'and' | 'or'; left: Value; compare: Comparison; right: Value }
+      left: Value
+      compare: Comparison
+      right: Value
+      yes: Block[]
+      no: Block[]
+    }
   | { op: 'repeat'; times: Value; yes: Block[] }
   | { op: 'math'; target: Variable; operator: Operator; value: Value }
   | { op: 'charge' | 'refund' | 'log'; value: Value }
   | { op: 'reply'; decision: Decision }
 )
-export type Program = Record<Trigger, Block[]>
+export type Program = Record<Trigger, Block[]> & { interval?: number }
 export type Place = { parent: number; branch: 'yes' | 'no'; at: number }
 export const palette = ['if', 'repeat', 'math', 'charge', 'refund', 'reply', 'log'] as const
 export type Op = Block['op']
@@ -32,6 +64,8 @@ export const maxBlocks = 64
 export const maxDepth = 5
 export function makeBlock(op: Op, id: number): Block {
   switch (op) {
+    case 'route':
+      return { op, id, route: 'A' }
     case 'save':
       return { op, id, mode: 'create' }
     case 'show':
@@ -61,10 +95,12 @@ export function starter(): Program {
         id: 1,
         op: 'if',
         left: 'stock',
-        compare: '>',
-        right: 0,
+        compare: '≥',
+        right: 'quantity',
         yes: [
-          { id: 2, op: 'math', target: 'stock', operator: '−', value: 1 },
+          { id: 2, op: 'math', target: 'stock', operator: '−', value: 'quantity' },
+          { id: 6, op: 'math', target: 'total', operator: '=', value: 'price' },
+          { id: 7, op: 'math', target: 'total', operator: '×', value: 'quantity' },
           { id: 3, op: 'charge', value: 'price' },
           { id: 4, op: 'reply', decision: 'accept' },
         ],
@@ -82,7 +118,17 @@ export function flatten(blocks: Block[]): Block[] {
   ])
 }
 function validValue(x: Value) {
-  return typeof x === 'number' ? Number.isInteger(x) && Math.abs(x) <= 9999 : reporters.includes(x)
+  return typeof x === 'number'
+    ? Number.isInteger(x) && Math.abs(x) <= 9999
+    : isNamed(x) || [...reporters, ...sensors].includes(x)
+}
+export function namesIn(program: Program): Named[] {
+  const found = new Set<Named>()
+  for (const b of flatten([...program.order, ...program.return])) {
+    for (const v of [...Object.values(b), ...Object.values((b.op === 'if' && b.also) || {})])
+      if (isNamed(v)) found.add(v)
+  }
+  return [...found]
 }
 export function validProgram(program: Program): boolean {
   const ids = new Set<number>()
@@ -102,12 +148,19 @@ export function validProgram(program: Program): boolean {
           return false
         ids.add(b.id)
         switch (b.op) {
+          case 'route':
+            return Object.hasOwn(routes, b.route)
           case 'mail':
           case 'show':
           case 'save':
             return Object.hasOwn(actions[b.op], b.mode)
           case 'if':
             return (
+              (!b.also ||
+                (['and', 'or'].includes(b.also.join) &&
+                  validValue(b.also.left) &&
+                  validValue(b.also.right) &&
+                  comparisons.includes(b.also.compare))) &&
               validValue(b.left) &&
               validValue(b.right) &&
               comparisons.includes(b.compare) &&
@@ -118,7 +171,7 @@ export function validProgram(program: Program): boolean {
             return validValue(b.times) && check(b.yes, depth + 1)
           case 'math':
             return (
-              ['stock', 'total', 'memory'].includes(b.target) &&
+              (['stock', 'total', 'memory'].includes(b.target) || isNamed(b.target)) &&
               operators.includes(b.operator) &&
               validValue(b.value)
             )
@@ -134,7 +187,14 @@ export function validProgram(program: Program): boolean {
       })
     )
   }
-  return !!program && check(program.order, 1) && check(program.return, 1)
+  return (
+    !!program &&
+    (program.interval === undefined ||
+      (Number.isInteger(program.interval) && program.interval >= 1 && program.interval <= 60)) &&
+    check(program.order, 1) &&
+    check(program.return, 1) &&
+    namesIn(program).length <= 16
+  )
 }
 
 // A stack can move as a unit. A drop inside its own descendants is invalid.
@@ -198,12 +258,14 @@ export function validFields(data: RequestData) {
   return !!data.key.trim() && !!data.text.trim() && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email)
 }
 export interface Counter {
+  vars?: Record<string, number>
   sales?: number
   rows?: BusinessRecord[]
   stock: number
   memory: number
 }
 export interface Ticket {
+  sensors?: Partial<Record<Sensor, number>>
   policy?: import('./expansion').Policy
   request?: RequestData
   event: Trigger
@@ -219,6 +281,7 @@ export interface Frame extends Counter {
   payment: number
 }
 export interface Execution extends Counter {
+  route?: Route
   displayed?: BusinessRecord[]
   sent: string[]
   shown: string[]
@@ -268,7 +331,9 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
   const sent: string[] = [],
     shown: string[] = []
   let displayed: BusinessRecord[] | undefined
-  const vars = {
+  const registers = { ...counter.vars }
+  const vars: Record<string, number> = {
+    ...input.sensors,
     stock: counter.stock,
     memory: counter.memory,
     quantity: input.quantity,
@@ -278,21 +343,35 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
     valid: Number(!!data && validFields(data)),
     staff: Number(data?.staff ?? false),
   }
-  const read = (v: Value) => (typeof v === 'number' ? v : vars[v])
+  const read = (v: Value) => (typeof v === 'number' ? v : isNamed(v) ? (registers[v] ?? 0) : (vars[v] ?? 0))
   const trace: Frame[] = []
+  let route: Route | undefined
   let decision: Decision | undefined
   let payment = 0
   let error: string | undefined
   function run(list: Block[]) {
     for (const b of list) {
-      if (error || decision) return
+      if (error || decision || route) return
       if (trace.length >= 128) {
-        error = 'The register timed out after 128 instructions.'
+        error = 'The script timed out after 128 instructions.'
         return
       }
       const record = (text: string) =>
-        trace.push({ id: b.id, text, stock: vars.stock, memory: vars.memory, total: vars.total, payment })
+        trace.push({
+          id: b.id,
+          text,
+          ...(Object.keys(registers).length ? { vars: { ...registers } } : {}),
+          stock: vars.stock,
+          memory: vars.memory,
+          total: vars.total,
+          payment,
+        })
       switch (b.op) {
+        case 'route':
+          if (!input.sensors || input.event !== 'order') error = 'Route needs a scanned package.'
+          else route = b.route
+          record(error ?? (b.route === 'hold' ? routes.hold : 'Send to ' + routes[b.route]))
+          return
         case 'show':
         case 'save':
         case 'mail': {
@@ -326,8 +405,17 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
         case 'if': {
           const a = read(b.left),
             c = read(b.right),
-            yes = compare(a, b.compare, c)
-          record(a + ' ' + b.compare + ' ' + c + ' → ' + (yes ? 'then' : 'else'))
+            first = compare(a, b.compare, c)
+          let yes = first,
+            detail = a + ' ' + b.compare + ' ' + c
+          if (b.also) {
+            const left = read(b.also.left),
+              right = read(b.also.right)
+            const second = compare(left, b.also.compare, right)
+            yes = b.also.join === 'and' ? first && second : first || second
+            detail += ' ' + b.also.join + ' ' + left + ' ' + b.also.compare + ' ' + right
+          }
+          record(detail + ' → ' + (yes ? 'then' : 'else'))
           run(yes ? b.yes : b.no)
           break
         }
@@ -338,11 +426,11 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
             error = 'Repeat needs a count from 0 to 32.'
             return
           }
-          for (let i = 0; i < n && !decision && !error; i++) run(b.yes)
+          for (let i = 0; i < n && !decision && !error && !route; i++) run(b.yes)
           break
         }
         case 'math': {
-          const before = vars[b.target],
+          const before = read(b.target),
             x = read(b.value)
           const after = calculate(before, b.operator, x)
           if (!Number.isFinite(after) || Math.abs(after) > 1000000) {
@@ -351,7 +439,8 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
             record(error)
             return
           }
-          vars[b.target] = after
+          if (isNamed(b.target)) registers[b.target] = after
+          else vars[b.target] = after
           record(b.target + ' ' + before + ' → ' + after)
           break
         }
@@ -380,6 +469,8 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
   run(program[input.event])
   return {
     trace,
+    ...(route ? { route } : {}),
+    ...(Object.keys(registers).length ? { vars: registers } : {}),
     payment,
     rows,
     sent,

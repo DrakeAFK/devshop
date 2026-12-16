@@ -2,15 +2,27 @@
   import { ArrowRight, Lock, Star, Clock3, BriefcaseBusiness } from '@lucide/svelte'
   import { game } from '../session.svelte'
   import { money, duration, day } from '../game/content'
-  import { shops, venues, forecast, interval, gates, unlocked, recommended } from '../game/studio'
+  import {
+    shops,
+    regularShops,
+    venues,
+    forecast,
+    interval,
+    gates,
+    unlocked,
+    recommended,
+  } from '../game/studio'
+  import WarehouseJobs from './WarehouseJobs.svelte'
+  import { supportOffer } from '../game/community'
   import ReturnJob from './ReturnJob.svelte'
   import Spotlight from './Spotlight.svelte'
   import { updateReady, workingPolicy, updateCount } from '../game/expansion'
   import Badge from './Badge.svelte'
   let w = $derived(game.world)
-  let updates = $derived(shops.filter((s) => updateReady(w, s)))
-  let relationships = $derived(shops.filter((s) => s !== 'theater' && w.studio.apps[s].license))
+  let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
+  let relationships = $derived(regularShops.filter((s) => s !== 'theater' && w.studio.apps[s].license))
   let current = $derived(w.studio.active)
+  let busy = $derived(!!current || !!w.freight.active)
   let next = $derived(recommended(w, w.studio.reviews[0]?.shop))
   let gig = $derived(w.tasks.find((t) => t.work.type === 'gig'))
 </script>
@@ -29,38 +41,39 @@
         Resume shift <ArrowRight size={16} />
       </button>
     </section>
-  {:else if !w.studio.reviews.length}
+  {:else if !w.studio.reviews.length && !w.freight.active && !shops.some((s) => w.studio.apps[s].accepted)}
     <p>
-      Choose a job to start coding. Practice is free. Run a paid shift and earn four stars to deliver the app.
+      Pick any job. Practice for free. Earn 4★ to collect the development fee once, then choose how to run
+      your software.
     </p>
   {/if}
+  <WarehouseJobs />
   <Spotlight />
   {#if updates.length}
     <section class="pad">
       <h2>Return visits · {updates.length}</h2>
       <p>
         Start from your delivered blocks. Your previous draft and live service stay safe. Earn 4★ for the
-        one-time bonus. Passing leaves the current agreement in place.
+        one-time fee. Passing leaves the current agreement in place.
       </p>
       {#each updates as s}<ReturnJob shop={s} />{/each}
     </section>
   {:else if relationships.length}
     <section class="pad row wrap between">
       <div class="grow">
-        <h3>No new requests today</h3>
+        <h3>No expansion requests today</h3>
         <small>
-          Clients can get in touch after a few days of sales, even when they host. You can run a paid rush
-          shift while you wait.
+          Live apps bring new work, even when clients host. Cover a support shift below or advance the clock.
         </small>
       </div>
-      {#if !current}<button onclick={() => game.send({ type: 'advance', minutes: 'next' })}>
+      {#if !busy}<button onclick={() => game.send({ type: 'advance', minutes: 'next' })}>
           <Clock3 size={15} />
           {w.tasks.length ? 'Next event' : 'Check Day ' + (day(w.minute) + 1)}
         </button>{/if}
     </section>
   {/if}
   {#each ['Available', 'Delivered', 'Locked'] as group}
-    {@const list = shops.filter(
+    {@const list = regularShops.filter(
       (s) => (!unlocked(w, s) ? 'Locked' : w.studio.apps[s].best >= 4 ? 'Delivered' : 'Available') === group,
     )}
     {#if list.length}
@@ -68,6 +81,7 @@
         <div class="sectionTitle"><h2>{group} · {list.length}</h2></div>
         {#each list as s}
           {@const v = venues[s]}
+          {@const job = supportOffer(w, s)}
           {@const app = w.studio.apps[s]}
           {@const plan = forecast(s, false, workingPolicy(app).revision)}
           <div class="line row wrap opportunity">
@@ -87,15 +101,32 @@
                 {:else if s === next}<span class="accent">Recommended</span>{/if}
               </div>
               <small>
-                {v.name} · {s === 'theater'
-                  ? 'One-off contract · '
-                  : s === 'inbox'
-                    ? 'Your product · '
-                    : ''}{plan.total} requests · {duration(v.waves.length * interval)} · peak {plan.peak} at once
+                {s === 'inbox' ? 'Your product' : v.name} · {plan.total} requests · {duration(
+                  v.waves.length * interval,
+                )} · peak {plan.peak} at once
               </small>
+              {#if group === 'Available'}
+                <small class="relation">
+                  {s === 'inbox'
+                    ? 'Earn subscriptions and compete with Westbridge Systems.'
+                    : s === 'C01'
+                      ? 'Fix the two-box order.'
+                      : s === 'theater'
+                        ? 'Charge one booking fee per group.'
+                        : s === 'C04'
+                          ? 'Keep bikes in circulation as rentals return.'
+                          : 'Track bulk orders and exact refunds.'}
+                  {#if (s === 'theater' || s === 'C04') && w.studio.apps.C01.accepted && !app.draft.order.length}
+                    Reuse your bakery checkout.
+                  {:else if s === 'C05' && w.studio.apps.C04.accepted && !app.draft.order.length}
+                    Reuse your bike rentals.
+                  {/if}
+                </small>
+              {/if}
               {#if app.accepted}
+                {#if !app.updating}<small>{job.reason}</small>{/if}
                 {#if !app.license || app.license.policy.revision !== app.policy.revision}
-                  <button class="link" onclick={() => game.open(s, 'income')} disabled={!!current}>
+                  <button class="link" onclick={() => game.open(s, 'income')} disabled={busy}>
                     Set up v{app.policy.revision} hosting <ArrowRight size={14} />
                   </button>
                 {:else if !app.offer && s !== 'theater'}
@@ -126,15 +157,15 @@
             {#if group === 'Locked'}<Lock size={18} />
             {:else}
               {#if app.best >= 4}
-                <button class="link" disabled={!!current} onclick={() => game.open(s, 'rush')}>
-                  Rush · {money(plan.fee * 2)}
-                </button>
+                {#if job.fee}<button
+                    class="link"
+                    disabled={busy}
+                    onclick={() => game.open(s, job.busy ? 'rush' : 'shift')}
+                  >
+                    {job.busy && job.kind === 'support' ? 'Rush cover' : job.label} · {money(job.fee)}
+                  </button>{/if}
               {:else}<b class="cash">{money(v.fee)}</b>{/if}
-              <button
-                disabled={!!current}
-                class:primary={s === next}
-                onclick={() => game.open(s, 'practice')}
-              >
+              <button disabled={busy} class:primary={s === next} onclick={() => game.open(s, 'practice')}>
                 {app.best >= 4 ? 'Edit app' : 'Open job'}
                 <ArrowRight size={15} />
               </button>
@@ -148,12 +179,15 @@
     <div class="grow">
       <h3><BriefcaseBusiness /> Emergency repair</h3>
       <small>
-        A repeatable three-hour callout pays {w.skills.Business >= 40 ? '$45' : '$30'}. No upfront cost.
+        One three-hour callout per day pays {w.skills.Business >= 40 ? '$45' : '$30'}. Work on site, no cash
+        or free computer needed.
       </small>
     </div>
     {#if gig}<button onclick={() => game.send({ type: 'advance', minutes: gig!.end - w.minute })}>
         Finish callout
       </button>
+    {:else if w.community.lastRepair === day(w.minute)}
+      <small>Covered today · back tomorrow</small>
     {:else}<button onclick={() => game.send({ type: 'gig' })}><Clock3 size={15} />Take callout</button>{/if}
   </section>
 </div>

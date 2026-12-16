@@ -15,7 +15,7 @@
     Clock3,
   } from '@lucide/svelte'
   import { game } from '../../session.svelte'
-  import { agents, devices, keys, money, time, stamp, duration } from '../../game/content'
+  import { agents, devices, equipment, keys, money, time, stamp, duration } from '../../game/content'
   import type { Agent } from '../../game/types'
   import type { Editor } from './editor.svelte'
   import {
@@ -38,12 +38,14 @@
     type Rig,
   } from '../../game/studio'
   import { workingPolicy } from '../../game/expansion'
+  import { shiftLabels, shiftTerms } from '../../game/community'
   import { isService, sample, eventName } from '../../game/services'
   import { copy } from '../../game/runtime'
-  import type { Ticket, Counter as Till, Trigger } from '../../game/blocks'
+  import { flatten, type Ticket, type Counter as Till, type Trigger } from '../../game/blocks'
   import RequestForm from './RequestForm.svelte'
   import License from './License.svelte'
   import Counter from './Counter.svelte'
+  import DraftReview from './DraftReview.svelte'
   let { editor, shop }: { editor: Editor; shop: Shop } = $props()
   let w = $derived(game.world)
   let venue = $derived(venues[shop])
@@ -128,6 +130,8 @@
       report = hasResult
     untrack(() => {
       if (section || report) panelEl?.scrollTo(0, 0)
+      if (report && window.matchMedia('(max-width: 855px)').matches)
+        void tick().then(() => panelEl?.scrollIntoView({ block: 'start' }))
     })
   })
   const summary = (r: Receipt) =>
@@ -137,6 +141,11 @@
   let previousScript = $state('')
   let example = $state<Receipt>()
   let plan = $derived(forecast(shop, busy, policy.revision))
+  const regularOffer = $derived(shiftTerms(w, shop, false))
+  const rushOffer = $derived(shiftTerms(w, shop, true))
+  const offer = $derived(busy ? rushOffer : regularOffer)
+  const fee = $derived(offer.fee + extra)
+  const retest = $derived(offer.kind === 'retry')
   let host = $derived(hosting(w, rig, plan.peak))
   let projection = $derived(estimate(w, shop, busy, rig, agent))
   let history = $derived.by(() => {
@@ -153,6 +162,54 @@
   )
   let updated = $derived(isPatched(w))
   const number = (v: number) => Math.max(0, Math.min(999, Math.trunc(v || 0)))
+  // The first receipt is a real practice order. Editing compares the draft against
+  // the same starting stock. No career time, customers, or payments are consumed.
+  const firstVisit = untrack(() => shop === 'C01' && w.intro && !active && !app.shifts)
+  let guided = $state(firstVisit)
+  let lesson = $derived(guided && w.tutorial && !app.shifts && !active)
+  const charge = $derived.by(() => {
+    if (!lesson || !trial) return -1
+    const charges = flatten(app.draft.order).filter((b) => b.op === 'charge')
+    return trial.run.trace.findIndex((frame) => charges.some((b) => b.id === frame.id))
+  })
+  let testSize = $state(2)
+  $effect(() => {
+    if (!lesson || panel !== 'practice') return
+    const script = JSON.stringify(app.draft)
+    const boxes = testSize
+    untrack(() => {
+      const edited = previousScript && previousScript !== script
+      quantity = boxes
+      till = { stock: venue.stock, memory: 0 }
+      play()
+      if (
+        edited &&
+        (!trial?.issue || document.activeElement?.closest('.op-charge')) &&
+        window.matchMedia('(max-width: 855px)').matches
+      ) {
+        tick().then(() => panelEl?.scrollIntoView({ block: 'start' }))
+      }
+    })
+  })
+  function focusCharge() {
+    const select = charge >= 0 && document.querySelector<HTMLSelectElement>('.codeBox .op-charge select')
+    if (select) {
+      editor.playing = false
+      if (charge >= 0) editor.frame = charge
+      select.scrollIntoView({ block: 'center' })
+      select.focus({ preventScroll: true })
+      // Keep focus useful for keyboards and browsers without a native picker.
+      if (select.showPicker) {
+        try {
+          select.showPicker()
+        } catch {
+          // Embedded browsers may disallow opening the picker programmatically.
+        }
+      }
+    } else {
+      document.querySelector('.codeBox')?.scrollIntoView({ block: 'start' })
+    }
+  }
   function play() {
     const input: Ticket =
       isService(shop) && request
@@ -177,9 +234,25 @@
     previousScript !== JSON.stringify(app.draft) ||
       (isService(shop) && JSON.stringify(request) !== JSON.stringify(example?.input)),
   )
+  const quickStart = $derived(
+    lesson &&
+      trial &&
+      !trial.issue &&
+      !stale &&
+      !missing &&
+      rig === w.dev &&
+      !agent &&
+      !busy &&
+      host.lanes === plan.peak,
+  )
   $effect(() => {
     editor.playing = false
-    editor.frame = 0
+    // Show the bad charge first, then the completed sale so the receipt and
+    // playback strip agree before the player chooses to step through the run.
+    editor.frame =
+      lesson && trial && !stale && panel === 'practice'
+        ? Math.max(0, trial.issue ? charge : trial.run.trace.length - 1)
+        : 0
     editor.trace =
       panel === 'practice' && example?.input.event === editor.current && !stale
         ? (trial?.run.trace ?? [])
@@ -187,6 +260,7 @@
   })
 
   function replay(r: Receipt) {
+    guided = false
     if (active) game.send({ type: 'speed', speed: 0 })
     if (r.cause === 'capacity')
       game.tell('The server was full. Practice shows what would happen with a free slot.')
@@ -203,6 +277,7 @@
     play()
   }
   function reset() {
+    guided = false
     till = { stock: venue.stock, memory: 0 }
     prepare(editor.current)
     price = venue.price
@@ -213,8 +288,14 @@
     game.entry = busy ? 'rush' : 'shift'
     game.go('Market')
   }
+  function setup() {
+    panel = 'shift'
+    if (!active) showReview = false
+  }
   function launch() {
     if (game.send({ type: 'openShift', shop, rig, agent, busy }).ok) {
+      guided = false
+      panel = 'shift'
       showReview = true
     }
   }
@@ -231,13 +312,34 @@
       showReview = true
     }
   })
+
+  // At 16× the simulation processes a group every two seconds. Present their
+  // saved receipts in sequence, jumping to the outcome on pause or fast-forward.
+  const group = $derived(active?.records.filter((r) => r.wave === active!.wave - 1) ?? [])
+  let showing = $state(0)
+  $effect(() => {
+    if (group.length) showing = 0
+  })
+  $effect(() => {
+    const count = group.length
+    if (count < 2 || !w.speed || game.drawer || document.hidden) {
+      showing = Math.max(0, count - 1)
+      return
+    }
+    if (showing >= count - 1) return
+    const timer = setTimeout(() => showing++, Math.min(650, 1800 / count))
+    return () => clearTimeout(timer)
+  })
+  const customer = $derived(active ? (group[showing] ?? last) : last)
+  const practice = $derived(panel === 'practice')
+  const practiceReady = $derived(practice && trial && example?.input.event === editor.current)
 </script>
 
-<section class="register" class:reviewing={hasResult} bind:this={panelEl}>
+<section class="register" class:reviewing={hasResult} class:firstVisit bind:this={panelEl}>
   <div class="row registerTabs">
     <button class:here={panel === 'practice'} onclick={() => (panel = 'practice')}>Practice</button>
     <button class:here={panel === 'shift'} onclick={() => (panel = 'shift')}>
-      {active ? 'Live shift' : showReview ? 'Results' : 'Paid shift'}
+      {active ? 'Live shift' : showReview ? 'Results' : retest ? 'Shift setup' : 'Paid shift'}
     </button>
     <button class:here={panel === 'history'} onclick={() => (panel = 'history')}>History</button>
     {#if app.report}<button class:here={panel === 'license'} onclick={() => (panel = 'license')}>
@@ -247,122 +349,188 @@
   {#if !isService(shop) && (panel === 'practice' || (panel === 'shift' && (!!active || hasResult)))}
     <Counter
       {shop}
-      stock={visible.stock}
-      turn={panel === 'practice' ? turn : receipts.length}
-      mood={panel === 'practice'
-        ? trial
+      stock={practice ? visible.stock : (customer?.after.stock ?? visible.stock)}
+      capacity={practice
+        ? venue.stock
+        : forecast(shop, !!(active?.edition ?? app.report?.edition), policy.revision).stock}
+      turn={practice
+        ? lesson
+          ? testSize
+          : turn
+        : active
+          ? receipts.length - group.length + showing
+          : receipts.length}
+      ticket={practice ? (practiceReady ? example?.input : undefined) : customer?.input}
+      sold={practice
+        ? !!practiceReady && !trial?.issue && trial?.run.decision === 'accept'
+        : !!customer && customer.after.stock < customer.before.stock}
+      mood={practice
+        ? practiceReady && trial
           ? trial.issue
             ? 'missed'
             : 'ok'
           : 'waiting'
         : active || showReview
-          ? last?.status || 'waiting'
+          ? customer?.status || 'waiting'
           : 'waiting'}
     />
   {/if}
   <div class="registerBody">
-    <button
-      class="link jumpPane"
-      onclick={() => document.querySelector('.codeBox')?.scrollIntoView({ block: 'start' })}
-    >
-      ↑ Edit blocks
-    </button>
+    {#if !lesson}<button
+        class="link jumpPane"
+        onclick={() => document.querySelector('.codeBox')?.scrollIntoView({ block: 'start' })}
+      >
+        {firstVisit ? '↓' : '↑'} Edit blocks
+      </button>{/if}
     {#if panel === 'license'}
       <License {shop} {replay} applied={onPlanChanged} />
     {:else if panel === 'practice'}
-      <small>Practice · free sandbox. No pay or delivery.</small>
-      {#if isService(shop)}
-        {#if request}<RequestForm
-            {shop}
-            bind:input={request}
-            {till}
-            run={trial &&
-            example?.input.event === editor.current &&
-            JSON.stringify(request) === JSON.stringify(example.input)
-              ? trial.run
-              : undefined}
-            {play}
-            {reset}
-          />{/if}
+      {#if lesson && trial && example}
+        {@const amount = example.input.quantity * example.input.price}
+        {@const frame = trial.run.trace[charge]}
+        {@const payment = frame && flatten(app.draft.order).find((b) => b.id === frame.id)}
+        <div class="sampleLabel row between">
+          <b>Practice · free</b>
+          <button class="link" onclick={reset}>Try your own order</button>
+        </div>
+        <div class="bill" class:problem={!!trial.issue} role="status">
+          <div class="row between">
+            <span>{example.input.quantity} cake boxes × ${example.input.price}</span>
+            <b>{money(amount * 100)}</b>
+          </div>
+          <div class="row between">
+            <span class="row">
+              {#if trial.issue}<CircleAlert size={16} />{:else}<CircleCheck size={16} />{/if}
+              Charged
+            </span>
+            <b>{money(trial.run.payment * 100)}</b>
+          </div>
+        </div>
+        {#if trial.issue}
+          {#if payment?.op === 'charge' && payment.value === 'price' && frame.total === amount && trial.run.payment !== amount}
+            <div class="diagnosis">
+              The <strong>charge</strong> block uses <b>price</b> for one box. Which value holds the whole
+              order’s <b>total</b>?
+            </div>
+          {:else if frame?.total === amount && trial.run.payment !== amount}
+            <div class="diagnosis">
+              <b>total</b> holds {money(amount * 100)}. Check which value the <strong>charge</strong> block uses.
+            </div>
+          {:else}
+            <div class="diagnosis">{trial.issue} Edit the blocks or undo to test again.</div>
+          {/if}
+          <button class="full primary" onclick={focusCharge}>
+            {frame ? 'Edit charge' : 'Edit the blocks'}
+            <ArrowRight size={15} />
+          </button>
+        {:else}
+          <div class="diagnosis">
+            <b>Receipt matches.</b>
+            {example.before.stock} boxes on the shelf → {trial.after.stock} left.
+          </div>
+          <button class="full" onclick={() => (testSize = testSize === 2 ? 3 : 2)}>
+            <Play size={14} /> Try {testSize === 2 ? 3 : 2} boxes
+          </button>
+        {/if}
       {:else}
-        <div class="smallStats row between">
-          <b>{venue.item} · ${price} each</b>
-          {#if app.best >= 4 && editor.current === 'order'}
+        <small>Practice is free. Nothing here affects live customers.</small>
+        {#if isService(shop)}
+          {#if request}<RequestForm
+              {shop}
+              bind:input={request}
+              {till}
+              run={trial &&
+              example?.input.event === editor.current &&
+              JSON.stringify(request) === JSON.stringify(example.input)
+                ? trial.run
+                : undefined}
+              {play}
+              {reset}
+            />{/if}
+        {:else}
+          <div class="smallStats row between">
+            <b>{venue.item} · ${price} each</b>
+            {#if app.best >= 4 && editor.current === 'order'}
+              <button
+                class="link"
+                onclick={() => (price = price === venue.price ? venue.premium : venue.price)}
+              >
+                {price === venue.price ? 'Try premium' : 'Standard price'}
+              </button>
+            {/if}
+            <button class="plain" onclick={reset}><RotateCcw size={14} /> Reset</button>
+          </div>
+          {#if policy.rate === 'loyalty'}
+            <small>Sales this shift · {till.sales ?? 0} Memory · {till.memory}</small>
+          {/if}
+          <div class="ticketFields row">
+            <label>
+              Stock<input
+                type="number"
+                min="0"
+                max="999"
+                value={till.stock}
+                onchange={(e) => (till.stock = number(e.currentTarget.valueAsNumber))}
+              />
+            </label>
+            <label>Quantity<input type="number" min="1" max="999" bind:value={quantity} /></label>
+            {#if editor.current === 'return'}
+              <label>Paid ($)<input type="number" min="0" max="999" bind:value={paid} /></label>
+            {/if}
+            <button class="run" onclick={play}>
+              <Play size={13} fill="currentColor" />{editor.current === 'order' ? 'Order' : 'Return'}
+            </button>
+          </div>
+        {/if}
+        {#if trial && example && example.input.event === editor.current}
+          <div class="result" class:missed={!!trial.issue} role="status">
+            {#if stale}<small>Previous run · code or input changed</small>{/if}
+            <div class="row">
+              {#if trial.issue}<CircleAlert size={15} />{:else}<CircleCheck size={15} />{/if}
+              <span>{trial.detail}</span>
+            </div>
+            {#if trial.issue}<small>Edit the blocks, then replay this input.</small>{/if}
+            <button class="link" onclick={() => example && replay(example)}>
+              Replay last input <RotateCcw size={13} />
+            </button>
+          </div>
+          {#if editor.trace.length}
             <button
-              class="link"
-              onclick={() => (price = price === venue.price ? venue.premium : venue.price)}
+              class="link jumpPane"
+              onclick={() => {
+                editor.frame = 0
+                editor.playing = true
+                document.querySelector('.codeBox')?.scrollIntoView({ block: 'end' })
+              }}
             >
-              {price === venue.price ? 'Try premium' : 'Standard price'}
+              {firstVisit ? '↓' : '↑'} Watch the blocks
             </button>
           {/if}
-          <button class="plain" onclick={reset}><RotateCcw size={14} /> Reset</button>
-        </div>
-        {#if policy.rate === 'loyalty'}
-          <small>Sales this shift · {till.sales ?? 0} Memory · {till.memory}</small>
+        {:else}
+          <p class="tip">
+            {#if isService(shop)}
+              Conditions use 1 for yes and 0 for no. Try different inputs, then step through your blocks.
+            {:else}
+              {!eventName(shop, 'return')
+                ? 'Try an order, then watch how each block changes the receipt.'
+                : 'Use the two script tabs above your blocks. Each event runs its own code.'}
+            {/if}
+          </p>
         {/if}
-        <div class="ticketFields row">
-          <label>
-            Stock<input
-              type="number"
-              min="0"
-              max="999"
-              value={till.stock}
-              onchange={(e) => (till.stock = number(e.currentTarget.valueAsNumber))}
-            />
-          </label>
-          <label>Quantity<input type="number" min="1" max="999" bind:value={quantity} /></label>
-          {#if editor.current === 'return'}
-            <label>Paid ($)<input type="number" min="0" max="999" bind:value={paid} /></label>
-          {/if}
-          <button class="run" onclick={play}>
-            <Play size={13} fill="currentColor" />{editor.current === 'order' ? 'Order' : 'Return'}
-          </button>
-        </div>
       {/if}
-      {#if trial && example && example.input.event === editor.current}
-        <div class="result" class:missed={!!trial.issue} role="status">
-          {#if stale}<small>Previous run · code or input changed</small>{/if}
-          <div class="row">
-            {#if trial.issue}<CircleAlert size={15} />{:else}<CircleCheck size={15} />{/if}
-            <span>{trial.detail}</span>
-          </div>
-          {#if trial.issue}<small>Edit the blocks, then replay this input.</small>{/if}
-          <button class="link" onclick={() => example && replay(example)}>
-            Replay last input <RotateCcw size={13} />
-          </button>
-        </div>
-        {#if editor.trace.length}
-          <button
-            class="link jumpPane"
-            onclick={() => {
-              editor.frame = 0
-              editor.playing = true
-              document.querySelector('.codeBox')?.scrollIntoView({ block: 'end' })
-            }}
-          >
-            ↑ Watch the blocks
-          </button>
-        {/if}
-      {:else}
-        <p class="tip">
-          {#if isService(shop)}
-            Conditions use 1 for yes and 0 for no. Try different inputs, then step through your blocks.
-          {:else}
-            {!eventName(shop, 'return')
-              ? 'Try an order, then watch how each block changes the receipt.'
-              : 'Use the two script tabs above your blocks. Each event runs its own code.'}
-          {/if}
-        </p>
-      {/if}
-      {#if !active && guidance && !trial?.issue}
+      {#if quickStart}
         <small class="nextTip">
-          {#if trial && !trial.issue && !stale}That worked. Try it with customers.{' '}{/if}A paid shift runs {forecast(
-            shop,
-            false,
-            policy.revision,
-          ).total} requests through your code. Earn 4★ to deliver and unlock more work.
+          {plan.total} orders on your {devices[w.dev].name.toLowerCase()} · no rental. Earn 4★ to deliver and get
+          paid.
+          <button class="link" onclick={setup}>Compare setup</button>
+        </small>
+      {:else if !active && guidance && !trial?.issue}
+        <small class="nextTip">
+          A shift runs {forecast(shop, false, policy.revision).total} requests through your code. Earn 4★ to deliver
+          the app.
         </small>
       {/if}
+      <DraftReview {shop} {replay} />
       {#if missing && !active && missing !== editor.current}
         <button class="full primary" onclick={editMissing}>
           Add script · {eventName(shop, missing)}
@@ -370,13 +538,17 @@
         </button>
       {:else}
         <button
-          class="primary full push"
-          onclick={() => {
-            panel = 'shift'
-            if (!active) showReview = false
-          }}
+          class="full push"
+          class:primary={!lesson || !trial?.issue}
+          onclick={quickStart ? launch : setup}
         >
-          {active ? 'Back to shift' : 'Plan paid shift · up to ' + money(plan.fee + extra)}
+          {active
+            ? 'Back to shift'
+            : quickStart
+              ? 'Start paid shift · up to ' + money(fee)
+              : retest
+                ? 'Plan retest · no pay'
+                : 'Plan paid shift · up to ' + money(fee)}
           <ArrowRight size={16} />
         </button>
       {/if}
@@ -384,11 +556,15 @@
       {#if app.shifts}
         <div class="earnings">
           <div class="row between">
-            <b>Paid shifts</b><b class="cash">{money(app.regularNet + app.rushNet)} net</b>
+            <b>Shift history</b><b class="cash">{money(app.regularNet + app.rushNet)} net</b>
           </div>
           {#each w.studio.reviews.filter((r) => r.shop === shop).slice(0, 6) as r}
             <div class="row between wrap">
-              <span>v{r.policy.revision} · {r.changeTitle ?? shiftName(r)} · {stamp(r.at)}</span><b>
+              <span>
+                v{r.policy.revision} · {r.changeTitle ?? (r.kind ? shiftLabels[r.kind] : shiftName(r))} · {stamp(
+                  r.at,
+                )}
+              </span><b>
                 {money(r.income - r.cost)}
               </b>
             </div>
@@ -422,17 +598,22 @@
         </button>
       {:else}<p>Start a shift to collect live receipts.</p>{/each}
     {:else if active}
-      <div class="eyebrow accent">{shiftName(active)} · paid shift</div>
+      <div class="eyebrow accent">
+        {active.kind ? shiftLabels[active.kind] : shiftName(active)} · {active.edition ? 'rush' : 'regular'} shift
+      </div>
       <small>
-        Up to {money(active.fee + extra)} at close{active.cost
+        {active.kind === 'retry'
+          ? 'No pay for a retest'
+          : 'Up to ' + money(active.fee + extra) + ' at close'}{active.cost
           ? ' · ' + money(active.cost) + ' rental already paid'
           : ''}
       </small>
       <div class="row between">
         <b>Group {active.wave} / {venue.waves.length}</b>
         <span class="meta">
-          {isService(shop) ? (active.till.rows?.length ?? 0) + ' saved' : active.till.stock + ' left'} · {active
-            .records.length} requests
+          {isService(shop)
+            ? (active.till.rows?.length ?? 0) + ' saved'
+            : (customer?.after.stock ?? active.till.stock) + ' left'} · {active.records.length} requests
         </span>
       </div>
       <div class="waveBar">
@@ -472,11 +653,16 @@
         </small>{/if}
       {#if !updated && active.records.some((r) => r.cause === 'code')}
         <small class="gold">
-          Fix code errors before delivery. Replaying an input is free. Earlier mistakes still affect your pay.
+          Fix code errors before delivery. Replaying an input is free. Earlier mistakes still affect your
+          score.
         </small>
       {/if}
-      {#each active.records.filter((r) => r.wave === active!.wave - 1) as r}
-        <button class="ticketRow plain full" onclick={() => replay(r)}>
+      {#each group as r, i}
+        <button
+          class="ticketRow plain full"
+          class:serving={!isService(shop) && showing === i}
+          onclick={() => replay(r)}
+        >
           <span class="grow">
             <b>{summary(r)}</b>
             <small class:danger={r.status === 'missed'}>
@@ -490,8 +676,14 @@
       {@const next = recommended(w, shop)}
       {@const delivered = review.stars >= 4}
       <div class="row between wrap">
-        <div class="eyebrow cash">{shiftName(review)} shift · {review.income ? 'paid' : 'no payout'}</div>
-        <b class="cash mono">{money(review.income - review.cost)} net</b>
+        <div class="eyebrow" class:cash={delivered}>
+          {review.kind ? shiftLabels[review.kind] : shiftName(review)} · {review.income
+            ? 'paid'
+            : 'no payout'}
+        </div>
+        <b class="cash mono" class:danger={review.income < review.cost}>
+          {money(review.income - review.cost)} net
+        </b>
       </div>
       <div class="row between wrap">
         <div class="stars">
@@ -504,31 +696,29 @@
           {delivered
             ? review.first || review.update || app.shifts === 1
               ? 'Delivered v' + review.policy.revision
-              : 'Repeat shift complete'
+              : review.kind === 'retry'
+                ? 'Retest complete'
+                : 'Shift complete'
             : 'Needs fixes · 4★ to deliver'}
         </b>
       </div>
-      <div class="earnings">
-        <div class="row between"><span>Paid at close</span><b>+{money(review.income)}</b></div>
-        {#if review.bonus}<small>Includes {money(review.bonus)} for the update.</small>{/if}
-        {#if review.cost}<div class="row between">
-            <span>Cloud rental · ended</span><b>{money(-review.cost)}</b>
-          </div>{/if}
-        <div class="row between lifetime">
-          <span>Regular · {money(app.regularNet)}</span><span>Rush · {money(app.rushNet)}</span>
+      {#if review.cost}
+        <div class="earnings">
+          <div class="row between"><span>Paid at close</span><b>+{money(review.income)}</b></div>
+          <div class="row between"><span>Cloud rental · ended</span><b>{money(-review.cost)}</b></div>
         </div>
-        <div class="row between">
-          <b>All shifts here</b><b class="cash">
-            {money(app.regularNet + app.rushNet)} net
-          </b>
-        </div>
-      </div>
+      {/if}
       <small>
         {review.served} automatic · {review.assisted} rescued · {review.count -
           review.served -
           review.assisted} missed
       </small>
-      <div class="result" class:missed={!delivered}>{review.comment}</div>
+      {@const letter =
+        review.first &&
+        w.community.letters.find((note) => note.from === shop && note.title === 'First delivery')}
+      <div class="result" class:missed={!delivered}>
+        {#if letter}<b>{venue.owner}</b> · “{letter.text}”{:else}{review.comment}{/if}
+      </div>
       {#if delivered}
         {#if app.license}
           <small>
@@ -537,7 +727,13 @@
               : 'This shift left your plan unchanged.'}
           </small>
         {:else}
-          <small>Choose a host to earn at midnight. Your shift pay is already in your balance.</small>
+          <small>Delivering puts the fee in your wallet. Hosting earns separate income each midnight.</small>
+        {/if}
+        {#if review.first && shop === 'C01' && !w.owned.includes('ram') && w.dev === 'notebook'}
+          <button class="link compare" onclick={() => game.go('Market')}>
+            Notebook RAM · {money(equipment.ram.cost)} · 3 → 6 orders at once
+            <ChevronRight size={14} />
+          </button>
         {/if}
         <button class="full" class:primary={hasNewRelease(app)} onclick={() => (panel = 'license')}>
           {!app.license
@@ -568,7 +764,11 @@
             showReview = false
           }}
         >
-          Plan paid rush · up to {money(forecast(shop, true, review.policy.revision).fee)}
+          {rushOffer.kind === 'retry'
+            ? 'Retest rush · no pay'
+            : (rushOffer.kind === 'stress' ? rushOffer.label : 'Rush support') +
+              ' · up to ' +
+              money(rushOffer.fee + extra)}
         </button>
       {:else if missedCapacity && review.blocker === undefined}
         <small>
@@ -598,7 +798,7 @@
           {review.blocker !== undefined ? 'Replay blocking request' : 'Replay first problem'}
           <ArrowRight size={14} />
         </button>
-        <small>Fix the draft or increase capacity. You keep the pay from this attempt.</small>
+        <small>Fix the draft or increase capacity. A delivery needs 4★ and no unresolved code errors.</small>
       {/if}
       <button
         class="link"
@@ -607,15 +807,18 @@
           showReview = false
         }}
       >
-        Plan another regular shift <ChevronRight size={14} />
+        {regularOffer.kind === 'retry'
+          ? 'Retest regular · no pay'
+          : 'Plan regular · up to ' + money(regularOffer.fee + extra)}
+        <ChevronRight size={14} />
       </button>
     {:else}
       <div class="eyebrow accent">
-        {app.updating ? 'Paid update' : busy ? 'Paid rush shift' : 'Paid regular shift'}
+        {offer.label} · {busy ? 'rush' : 'regular'} shift
       </div>
       <div class="row between">
         <h3><Clock3 /> {duration(plan.waves.length * interval)}</h3>
-        <b class="cash">Up to {money(plan.fee + extra)}</b>
+        {#if retest}<b>No payout</b>{:else}<b class="cash">Up to {money(fee)}</b>{/if}
       </div>
       {#if missing}
         <button class="full primary" onclick={editMissing}>
@@ -627,34 +830,23 @@
       {#if app.best >= 4}
         <div class="row segmented">
           <button class:chosen={!busy} onclick={() => (busy = false)}>Regular</button>
-          <button class:chosen={busy} onclick={() => (busy = true)}>Rush · 2× pay</button>
+          <button class:chosen={busy} onclick={() => (busy = true)}>Rush · 2× traffic</button>
         </div>
       {/if}
       <small>
-        Paid when the shift ends. {app.updating
-          ? '4★ delivers v' +
-            policy.revision +
-            ' and adds ' +
-            money(extra) +
-            ' once. Your live plan stays unchanged.'
-          : app.accepted
-            ? 'Extra income. This won’t change your hosting plan.'
-            : '4★ delivers the app. Choose ongoing hosting afterward.'}
+        {offer.reason}
+        {retest ? 'A retest uses time and equipment. Rent only if you need to.' : 'Earn 4★ to get paid.'}
+        {app.accepted ? 'Your live plan stays unchanged.' : 'Choose hosting afterward.'}
       </small>
       {#if busy}
         <small class="gold">
-          Twice the traffic and potential pay. {isService(shop)
+          {isService(shop)
             ? 'Check how many requests you can handle at once.'
             : 'Some orders cost $' +
               venue.premium +
               ' each instead of $' +
               venue.price +
               '. Use the price on each order.'}
-        </small>
-      {:else if guidance}
-        <small>
-          Six groups use your latest code. A correct response earns full credit. Mistakes lower pay. Fix code
-          errors and earn 4★ to deliver.
         </small>
       {/if}
       <div class="waveBar">
@@ -730,7 +922,7 @@
         disabled={!!missing || !host.lanes || host.cost > w.cash}
         onclick={launch}
       >
-        {busy ? 'Start paid rush' : 'Start paid shift'}{host.cost
+        {retest ? 'Start retest' : busy ? 'Start paid rush' : 'Start paid shift'}{host.cost
           ? ' · pay ' + money(host.cost) + ' now'
           : ''}
         <ArrowRight size={16} />
@@ -743,3 +935,116 @@
     {/if}
   </div>
 </section>
+
+<style>
+  .sampleLabel {
+    font-size: 13px;
+  }
+  .bill {
+    background: #102621;
+    border: 1px solid #346954;
+    border-radius: 4px;
+    color: var(--cash);
+    font: 14px var(--mono);
+  }
+  .bill.problem {
+    background: #2e1e23;
+    border-color: #794147;
+    color: var(--danger);
+  }
+  .bill > div {
+    padding: 8px 12px;
+  }
+  .bill > div:first-child {
+    color: var(--text);
+    border-bottom: 1px dashed #ffffff30;
+  }
+  .bill b {
+    color: inherit;
+    font-size: 16px;
+  }
+  .diagnosis {
+    color: #c9d1db;
+    line-height: 1.5;
+  }
+  .diagnosis b {
+    color: #a9d7ed;
+  }
+  .diagnosis strong {
+    color: var(--cash);
+    font-family: var(--mono);
+  }
+  .ticketRow.serving {
+    background: #ffb62e0c;
+    box-shadow: inset 2px 0 0 var(--accent);
+    padding-left: 9px;
+  }
+  .registerBody .compare {
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .nextTip .link {
+    display: inline;
+  }
+  @media (min-width: 1051px) and (max-height: 780px) {
+    .register.firstVisit .registerBody {
+      gap: 6px;
+      padding-block: 9px;
+    }
+    .register.firstVisit .nextTip {
+      padding: 6px 10px;
+    }
+    .register.firstVisit .nextTip .link {
+      min-height: 20px;
+    }
+    .register.firstVisit .push {
+      position: static;
+      box-shadow: none;
+    }
+  }
+  @media (max-width: 855px) {
+    .register .registerTabs {
+      z-index: 1;
+    }
+    .register.firstVisit {
+      order: -1;
+      min-height: auto;
+    }
+    .register.firstVisit .registerBody {
+      gap: 9px;
+      padding: 12px;
+    }
+    .register.firstVisit .registerTabs {
+      height: 36px;
+    }
+    .register.firstVisit .registerBody button {
+      min-height: 36px;
+    }
+    .register.firstVisit .sampleLabel button {
+      min-height: 24px;
+    }
+  }
+  @media (max-width: 855px) and (max-height: 800px) {
+    :global(.studio:has(.register.firstVisit) .shopBrief .row) {
+      margin: 0;
+    }
+    :global(.studio:has(.register.firstVisit) .shopBrief) {
+      font-size: 13px;
+      padding: 9px 12px;
+    }
+    :global(.studio:has(.register.firstVisit) .shopBrief .muted) {
+      font-size: 13px;
+    }
+    :global(.studio:has(.register.firstVisit) .studioHead h1) {
+      display: none;
+    }
+    :global(.studio:has(.register.firstVisit) .shopChooser) {
+      flex: auto;
+      order: 0;
+    }
+    .register.firstVisit .registerBody {
+      gap: 5px;
+      padding-block: 8px;
+    }
+  }
+</style>

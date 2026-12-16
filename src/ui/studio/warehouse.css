@@ -1,0 +1,407 @@
+.studio .op-route {
+  --tone: #123f3d;
+  --ink: #6aebcd;
+}
+.nameVar {
+  padding: 8px;
+  background: #192631;
+  flex-wrap: wrap;
+}
+.nameVar input {
+  flex: 1;
+  width: 80px;
+}
+.dockStudio .helpSheet {
+  overflow: auto;
+  max-height: 42vh;
+}
+.dockStudio .brickFace .also {
+  border: 1px solid #9b734f;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.dockStudio .studioGrid {
+  grid-template-columns: minmax(404px, 0.9fr) minmax(420px, 1.1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px 14px;
+}
+.dockStudio .paletteBox {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 9px 12px;
+  overflow: visible;
+}
+.dockStudio .paletteBox :is(.eyebrow, h3, small) {
+  display: none;
+}
+.dockStudio .paletteBox .blockChoices {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.dockStudio .codeBox {
+  grid-column: 1;
+  grid-row: 2;
+}
+.dockStudio .paletteBox .piece {
+  font-size: 12px;
+  gap: 5px;
+  padding: 6px;
+}
+@media (min-width: 856px) and (max-width: 1240px) {
+  .dockStudio .paletteBox .piece svg {
+    display: none;
+  }
+}
+.dockStudio .program {
+  padding: 20px 12px;
+}
+.dockStudio .stackBody {
+  min-width: 0;
+  max-width: none;
+}
+.dockStudio .scriptTabs {
+  padding: 7px 10px;
+}
+.dockStudio .scriptTabs button {
+  display: flex;
+  padding: 5px 6px;
+}
+.dockStudio .scriptTabs span {
+  display: none;
+}
+.dockStudio .codeFoot {
+  padding: 8px 12px;
+}
+.dockStudio .codeFoot:has(.playback) {
+  font-size: 0;
+}
+.dockStudio .codeFoot .playback {
+  font-size: 12px;
+}
+.dockStudio .codeFoot:has(.playback) .jumpPane {
+  display: none;
+}
+.dockStudio .library {
+  max-height: calc(100% - 48px);
+}
+.dockStudio .floorPanel {
+  grid-row: 1/3;
+  grid-column: 2;
+}
+.warehouseTabs {
+  display: none;
+}
+.dockStudio.lineOnly .studioGrid {
+  grid-template-columns: 1fr;
+}
+.dockStudio.lineOnly .floorPanel {
+  grid-column: 1;
+  width: 100%;
+}
+.dockStudio.lineOnly :is(.paletteBox, .codeBox) {
+  display: none;
+}
+@media (min-width: 856px) and (max-width: 1050px) {
+  .dockStudio .studioGrid {
+    grid-template-columns: minmax(338px, 0.9fr) minmax(358px, 1.1fr);
+    height: calc(100dvh - 225px);
+    min-height: 570px;
+  }
+  .dockStudio .paletteBox .piece {
+    padding: 6px 8px;
+  }
+  .dockStudio .piece svg {
+    display: none;
+  }
+  .dockStudio .codeBox {
+    min-height: 0;
+    max-height: none;
+  }
+  .dockStudio .tools {
+    flex-direction: column;
+  }
+  .dockStudio .tools button {
+    min-height: 22px;
+  }
+}
+@media (max-width: 855px) {
+  .dockStudio {
+    gap: 9px;
+  }
+  .warehouseTabs {
+    display: flex;
+    gap: 5px;
+    background: #11151a;
+    scroll-margin-top: 68px;
+    padding: 4px;
+    border-radius: 5px;
+  }
+  .warehouseTabs button {
+    flex: 1;
+    min-height: 36px;
+    border: 0;
+  }
+  .dockStudio:not(.programPane) :is(.paletteBox, .codeBox),
+  .dockStudio.programPane .floorPanel {
+    display: none;
+  }
+  .dockStudio .codeBox {
+    max-height: none;
+  }
+  .dockStudio .paletteBox {
+    padding: 8px;
+  }
+  .dockStudio .piece {
+    padding: 6px 8px;
+  }
+  .dockStudio .scriptTabs small {
+    display: none;
+  }
+  .dockStudio .dockBrief {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  .dockStudio .dockBrief b {
+    display: none;
+  }
+  .dockStudio .studioHead h1 {
+    font-size: 18px;
+  }
+  .dockStudio .studioHead .link {
+    display: none;
+  }
+  .dockStudio .program {
+    max-height: 60dvh;
+  }
+}
+.floorPanel {
+  background: #171b21;
+  overflow: auto;
+  position: relative;
+  overscroll-behavior: contain;
+}
+.floorPanel .deck {
+  background: #1b2027;
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
+  z-index: 2;
+  gap: 2px;
+  min-height: 42px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line);
+}
+.deck button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  min-height: 42px;
+  color: var(--dim);
+  font-size: 13px;
+  padding: 6px 11px;
+}
+.deck .here {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.floorPanel .viewport {
+  background: #141924;
+  display: flex;
+  justify-content: center;
+  flex: none;
+}
+.floorPanel .viewport .yard {
+  width: 100%;
+  max-height: clamp(230px, 39vh, 460px);
+}
+.floorPanel.wide .viewport .yard {
+  max-height: 56vh;
+}
+.gauges {
+  font: 12px var(--mono);
+  padding: 10px 13px;
+  background: #10141a;
+  border-block: 1px solid var(--line);
+  gap: 6px 15px;
+  justify-content: space-between;
+}
+.opBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px;
+  flex: 1 0 auto;
+  min-width: 0;
+  font-size: 14px;
+}
+.opBody :is(p, small, label) {
+  margin: 0;
+}
+.opBody small {
+  line-height: 1.45;
+}
+.opBody :is(input, select, button) {
+  font-size: 13px;
+}
+.opBody button {
+  padding: 6px 11px;
+}
+.opBody .controls button {
+  padding: 6px 9px;
+  gap: 5px;
+}
+.opBody .run {
+  background: #77e0b8;
+  color: #122822;
+  border-color: #93efca;
+}
+.opBody .run:hover:not(:disabled) {
+  background: #a7f7dc;
+  color: #12382b;
+}
+.opBody .link {
+  padding: 4px;
+}
+.opBody .controls {
+  gap: 6px;
+}
+.opBody .fields label {
+  flex: 1 0 145px;
+  min-width: 0;
+}
+.opBody .fields select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.opBody .callout,
+.opBody .parcel {
+  background: #202936;
+  border: 1px solid #37465a;
+  border-radius: 4px;
+  padding: 11px 13px;
+}
+.opBody .warning,
+.opBody .parcel.alert {
+  background: #382728;
+  border-color: #714039;
+}
+.opBody .warning .grow {
+  flex-basis: 150px;
+}
+.opBody .parcel select {
+  background: #0e131a;
+  border-color: #35404e;
+  padding: 5px 8px;
+  min-height: 32px;
+}
+.opBody .parcel .row select {
+  max-width: calc(100% - 72px);
+}
+.opBody .parcel small,
+.opBody .callout small {
+  margin-top: 5px;
+}
+.opBody .kit {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.opBody .kit label {
+  cursor: pointer;
+  flex-basis: 160px;
+  align-items: flex-start;
+}
+.opBody .kit small {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.opBody .go {
+  margin-top: auto;
+}
+.opBody .reel {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.opBody .frame {
+  justify-content: flex-start;
+  background: #151b22;
+  padding: 6px 10px;
+  font: 12px var(--mono);
+  color: #f3e3b9;
+}
+@media (min-width: 1051px) and (max-height: 860px) {
+  .opBody {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .opBody .parcel {
+    padding: 7px 9px;
+  }
+  .floorPanel .viewport .yard {
+    max-height: clamp(225px, 37vh, 325px);
+  }
+  .gauges {
+    padding: 7px 12px;
+  }
+}
+@media (max-width: 1050px) {
+  .deck button {
+    padding-inline: 6px;
+  }
+  .opBody .controls {
+    gap: 5px;
+  }
+  .opBody .controls button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 855px) {
+  .deck .enlarge {
+    display: none;
+  }
+  .dockStudio .paletteBox .piece {
+    min-height: 36px;
+  }
+  .dockStudio .paletteBox .piece svg {
+    display: none;
+  }
+  .warehouseTabs {
+    scroll-margin-top: 152px;
+  }
+  .floorPanel .deck {
+    padding: 0 4px;
+  }
+  .floorPanel .deck button {
+    flex: 1;
+    padding: 6px 3px;
+    font-size: 12px;
+  }
+  .floorPanel .deck .grow {
+    display: none;
+  }
+  .floorPanel .viewport .yard {
+    max-height: 45vh;
+  }
+  .opBody {
+    padding: 11px;
+    gap: 10px;
+  }
+  .opBody button {
+    min-height: 38px;
+  }
+  .opBody .controls button {
+    min-height: 36px;
+  }
+  .opBody .parcel {
+    padding: 9px 10px;
+  }
+  .gauges {
+    gap: 5px 10px;
+    font-size: 11px;
+    justify-content: flex-start;
+  }
+}

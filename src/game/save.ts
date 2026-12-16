@@ -1,5 +1,9 @@
+import { validCommunity, validShift } from './community'
+import { validFloor, scenarios, bays } from './warehouse'
+import { warehouses, isWarehouse } from './warehouseCatalog'
+import { validGear, type RecordRun } from './warehouseCareer'
 import { validPolicy } from './expansion'
-import { validProgram, type Ticket, type Counter } from './blocks'
+import { isNamed, validProgram, type Ticket, type Counter } from './blocks'
 import { isService } from './services'
 import { shops, forecast, type Review, type Receipt } from './studio'
 import { agents, devices, equipment, keys, prices, skills } from './content'
@@ -11,7 +15,8 @@ function checksum(value: string) {
   return h >>> 0
 }
 export function serialize(world: World) {
-  return JSON.stringify({ world, checksum: checksum(JSON.stringify(world)) })
+  const data = JSON.stringify(world)
+  return `{"world":${data},"checksum":${checksum(data)}}`
 }
 function ensure(condition: unknown): asserts condition {
   if (!condition) throw Error('Invalid or incompatible save.')
@@ -31,6 +36,11 @@ function validTicket(t: Ticket) {
   )
 }
 const validCounter = (c: Counter) =>
+  (c.vars === undefined ||
+    (!!c.vars &&
+      typeof c.vars === 'object' &&
+      !Array.isArray(c.vars) &&
+      Object.entries(c.vars).every(([k, v]) => isNamed(k) && integer(v) && Math.abs(v) <= 1000000))) &&
   (c.sales === undefined || integer(c.sales)) &&
   integer(c.stock) &&
   integer(c.memory) &&
@@ -68,7 +78,7 @@ export function deserialize(text: string): World {
   ensure(text.length < 8_000_000)
   const data = JSON.parse(text)
   const w: World = data.world
-  ensure(w.schema === 2 && checksum(JSON.stringify(w)) === data.checksum)
+  ensure(w.schema === 3 && typeof w.intro === 'boolean' && checksum(JSON.stringify(w)) === data.checksum)
   ensure([w.minute, w.cash, w.income, w.rep, w.seed, w.sequence].every(integer) && w.minute >= 0)
   ensure(
     [0, 1, 4, 16].includes(w.speed) &&
@@ -90,6 +100,8 @@ export function deserialize(text: string): World {
     ensure(t.work.type === 'gig' || (t.work.type === 'study' && Object.hasOwn(skills, t.work.skill)))
   }
   ensure(!w.studio.onCall || w.plans.includes(w.studio.onCall))
+  ensure(validCommunity(w.community))
+  if (w.community.test?.problem) ensure(validReceipts([w.community.test.problem]))
   const { modules, audience, spotlight } = w.studio
   ensure(
     Array.isArray(modules) &&
@@ -145,6 +157,7 @@ export function deserialize(text: string): World {
     if (app.archivedDraft) ensure(validProgram(app.archivedDraft))
     if (app.updating) ensure(app.otherDraft && app.offer && app.accepted)
     if (app.license) {
+      ensure(!isWarehouse(shop))
       ensure(app.accepted && app.license.policy.revision <= app.policy.revision)
       const l = app.license
       ensure(
@@ -187,7 +200,7 @@ export function deserialize(text: string): World {
     ensure(
       integer(b.next) && b.next > w.minute && integer(b.wave) && b.wave >= 0 && b.wave < plan.waves.length,
     )
-    ensure(integer(b.lanes) && b.lanes > 0 && b.lanes <= plan.peak && b.fee === plan.fee)
+    ensure(integer(b.lanes) && b.lanes > 0 && b.lanes <= plan.peak && validShift(b))
     ensure(
       validReceipts(b.records) &&
         b.records.every((r) => !!r.input.request === isService(b.shop)) &&
@@ -200,6 +213,94 @@ export function deserialize(text: string): World {
         [b.cost, b.patches].every(integer),
     )
     ensure((b.rig === 'cloud' || ownedDevice(b.rig)) && (b.agent === null || w.plans.includes(b.agent)))
+  }
+  const freight = w.freight
+  const nonnegative = (v: number) => integer(v) && v >= 0
+  const seed = (v: number) => nonnegative(v) && v <= 0xffffffff
+  if (freight.last) ensure(validFloor(freight.last) && freight.last.done)
+  if (freight.active) {
+    const a = freight.active
+    ensure(
+      !b &&
+        isWarehouse(a.shop) &&
+        validFloor(a.floor) &&
+        a.floor.shop === a.shop &&
+        !a.floor.done &&
+        a.lanes === a.floor.lanes &&
+        validProgram(a.program) &&
+        (a.rig === 'cloud' || ownedDevice(a.rig)) &&
+        (!a.agent || w.plans.includes(a.agent)) &&
+        [a.cost, a.fee, a.patches, a.rescues].every(nonnegative),
+    )
+  }
+  for (const shop of warehouses) {
+    const site = freight.sites[shop]
+    const capacity = (n: number) => integer(n) && n > 0 && n <= scenarios[shop].peak
+    const validRecord = (r: RecordRun) =>
+      validProgram(r.program) &&
+      seed(r.seed) &&
+      capacity(r.lanes) &&
+      validGear(r.gear) &&
+      bays.every((b) => nonnegative(r.score.loads[b])) &&
+      typeof r.score.note === 'string' &&
+      r.score.total === scenarios[shop].count &&
+      [
+        r.score.onTime,
+        r.score.urgentOnTime,
+        r.score.urgent,
+        r.score.wrong,
+        r.score.blocked,
+        r.score.delivered,
+        r.score.stars,
+      ].every(nonnegative) &&
+      [r.score.profit, r.score.cost, r.score.gross].every(integer) &&
+      [r.score.throughput, r.score.average].every(Number.isFinite)
+    ensure(
+      nonnegative(site.wins) &&
+        site.wins <= 3 &&
+        (site.rivalProfit === undefined || integer(site.rivalProfit)),
+    )
+    ensure(
+      validGear(site.owned) &&
+        typeof site.bonusPaid === 'boolean' &&
+        nonnegative(site.coverDay) &&
+        Array.isArray(site.versions) &&
+        site.versions.length <= 6 &&
+        site.versions.every((v) => typeof v.name === 'string' && validProgram(v.program)),
+    )
+    if (site.result)
+      ensure(
+        validRecord(site.result) &&
+          [
+            site.result.fee,
+            site.result.bonus,
+            site.result.at,
+            site.result.cost,
+            site.result.patches,
+            site.result.rescues,
+          ].every(nonnegative),
+      )
+    if (site.best) ensure(validRecord(site.best))
+    if (site.qa)
+      ensure(
+        seed(site.qa.seed) &&
+          validProgram(site.qa.program) &&
+          integer(site.qa.profit) &&
+          nonnegative(site.qa.onTime),
+      )
+    const l = site.live
+    if (l)
+      ensure(
+        w.studio.apps[shop].accepted &&
+          validProgram(l.program) &&
+          validGear(l.gear) &&
+          l.gear.every((g) => site.owned.includes(g)) &&
+          capacity(l.lanes) &&
+          (l.host === 'cloud' || l.host === 'client' || ownedDevice(l.host)) &&
+          integer(l.net) &&
+          nonnegative(l.days) &&
+          (!l.last || validRecord(l.last)),
+      )
   }
   w.speed = 0
   return w

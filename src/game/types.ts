@@ -27,7 +27,10 @@ export interface Notice {
   message: string
 }
 export interface World {
-  schema: 2
+  schema: 3
+  intro: boolean
+  community: import('./community').Community
+  freight: import('./warehouseCareer').Freight
   studio: Studio
   seed: number
   minute: number
@@ -49,9 +52,11 @@ export interface World {
 }
 export type Command =
   | StudioCommand
+  | import('./warehouseCareer').FreightCommand
+  | { type: 'reviewDraft'; regularOnly?: boolean; shop: import('./studio').Shop }
   | { type: 'onCall'; agent: Agent | null }
   | { type: 'speed'; speed: Speed }
-  | { type: 'advance'; minutes: number | 'next' }
+  | { type: 'advance'; minutes: number | 'next'; finishLine?: boolean }
   | { type: 'skip' | 'gig' }
   | { type: 'buy' | 'sell'; item: Item }
   | { type: 'use'; device: Device }

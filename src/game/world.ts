@@ -1,11 +1,23 @@
-import { nextSpotlight, inviteClients, updateCount } from './expansion'
+import {
+  closeDistrict,
+  localShop,
+  newCommunity,
+  recordShift,
+  reviewDraft,
+  shiftLabels,
+  testCost,
+} from './community'
+import { warehouses } from './warehouseCatalog'
+import { advanceFreight, handleFreight, newFreight, settleFreight } from './warehouseCareer'
+import { nextSpotlight, inviteClients } from './expansion'
 import {
   shiftName,
   newStudio,
   studioCommand,
   runWave,
   venues,
-  shops,
+  regularShops,
+  unlocked,
   settleLicense,
   royaltyTarget,
 } from './studio'
@@ -14,7 +26,10 @@ import { slotFree, shortage, taskName, usage } from './systems'
 import type { Command, Device, Notice, Outcome, Skill, Task, Work, Worker, World } from './types'
 export function createWorld(seed = Math.floor(Math.random() * 0x100000000)): World {
   return {
-    schema: 2,
+    schema: 3,
+    intro: true,
+    freight: newFreight(),
+    community: newCommunity(),
     studio: newStudio(),
     seed,
     minute: 540,
@@ -37,17 +52,17 @@ export function createWorld(seed = Math.floor(Math.random() * 0x100000000)): Wor
 }
 const ok = (message = ''): Outcome => ({ ok: true, message })
 const fail = (message: string): Outcome => ({ ok: false, message })
-function notice(w: World, message: string, type: Notice['type'] = 'work') {
+export function notice(w: World, message: string, type: Notice['type'] = 'work') {
   w.notices.unshift({ at: w.minute, type, message })
   if (w.notices.length > 60) w.notices.pop()
 }
-function book(w: World, amount: number, label: string) {
+export function book(w: World, amount: number, label: string) {
   if (!amount) return
   w.cash += amount
   w.ledger.unshift({ amount, label, at: w.minute })
   if (w.ledger.length > 300) w.ledger.pop()
 }
-function xp(w: World, s: Skill, n: number, key: string) {
+export function xp(w: World, s: Skill, n: number, key: string) {
   if (w.awards.includes(key)) return
   w.awards.push(key)
   w.skills[s] += n
@@ -56,7 +71,8 @@ function xp(w: World, s: Skill, n: number, key: string) {
 function schedule(w: World, work: Work, length: number, worker: Worker = 'me', ram = 1) {
   if (!slotFree(w, worker))
     return fail('No free work slot. Advance to the next event or assign another worker.')
-  if (worker === 'me') {
+  const atDesk = worker === 'me' && work.type !== 'gig'
+  if (atDesk) {
     const problem = shortage(w, w.dev, ram)
     if (problem) return fail(problem)
   }
@@ -69,7 +85,7 @@ function schedule(w: World, work: Work, length: number, worker: Worker = 'me', r
     status: 'running',
     ram,
     worker,
-    ...(worker === 'me' ? { device: w.dev } : {}),
+    ...(atDesk ? { device: w.dev } : {}),
   })
   return ok(taskName(work) + ' scheduled until ' + stamp(end) + '.')
 }
@@ -77,6 +93,7 @@ function finish(w: World, t: Task) {
   const b = t.work
   w.tasks = w.tasks.filter((v) => v.key !== t.key)
   if (b.type === 'gig') {
+    w.community.lastRepair = day(w.minute)
     const pay = w.skills.Business >= 40 ? 4500 : 3000
     book(w, pay, 'Emergency repair')
     notice(w, 'Emergency repair paid ' + money(pay) + '.', 'money')
@@ -91,18 +108,21 @@ function bill(w: World) {
     w.credits[a] = agents[a].credits
     if (w.plans.includes(a)) book(w, -agents[a].cost, agents[a].name + ' plan')
   }
-  let royalties = 0
+  function power(host: Device | 'cloud' | 'client' | undefined) {
+    if (!host || host === 'client' || host === 'cloud' || powered.has(host)) return
+    if (powered.size || w.skills.Operations < 40) book(w, -100, devices[host].name + ' · hosting power')
+    powered.add(host)
+  }
+  for (const warehouse of warehouses) power(w.freight.sites[warehouse].live?.host)
+  let royalties = settleFreight(w)
   const event = w.studio.spotlight
   let eventPay = 0
-  for (const shop of shops) {
+  for (const shop of regularShops) {
     const app = w.studio.apps[shop]
     const license = app.license
     if (!license) continue
     const { host } = license
-    if (host !== 'client' && host !== 'cloud' && !powered.has(host)) {
-      if (powered.size || w.skills.Operations < 40) book(w, -100, devices[host].name + ' · hosting power')
-      powered.add(host)
-    }
+    power(host)
     const payment = settleLicense(w, shop)
     const name = venues[shop].title
     royalties += payment.net
@@ -122,6 +142,7 @@ function bill(w: World) {
         'alert',
       )
   }
+  for (const item of closeDistrict(w)) notice(w, item, 'career')
   for (const shop of inviteClients(w)) {
     notice(w, venues[shop].name + ' · ' + w.studio.apps[shop].offer!.title + ' available in Jobs.', 'career')
   }
@@ -194,22 +215,33 @@ function bill(w: World) {
   if (w.cash < 0) notice(w, 'Balance overdue. Emergency repairs are available in Jobs.', 'alert')
 }
 export function nextEvent(w: World) {
-  let next = Math.min(day(w.minute) * DAY, w.studio.active?.next ?? Infinity)
+  let next = Math.min(
+    day(w.minute) * DAY,
+    w.studio.active?.next ?? Infinity,
+    w.freight.active ? w.minute + 1 : Infinity,
+  )
   for (const t of w.tasks) if (t.status === 'running') next = Math.min(next, t.end)
   return next
 }
-export function advanceTo(w: World, target: number) {
+export function advanceTo(w: World, target: number, finishLine = false) {
   if (!Number.isSafeInteger(target) || target <= w.minute || target > w.minute + DAY * 30)
     return fail('Advance up to 30 days at a time.')
   const before = w.notices[0]
   while (w.minute < target) {
     w.minute = Math.min(target, nextEvent(w), (Math.floor(w.minute / 60) + 1) * 60)
     for (const t of [...w.tasks]) if (t.status === 'running' && t.end <= w.minute) finish(w, t)
+    const onFloor = !!w.freight.active
+    if (onFloor) advanceFreight(w)
     const review = runWave(w)
     if (review) {
+      recordShift(w, review)
       const shop = review.shop
       const name = venues[shop].title
-      book(w, review.income - (review.bonus ?? 0), name + ' · ' + shiftName(review) + ' shift')
+      book(
+        w,
+        review.income - (review.bonus ?? 0),
+        name + ' · ' + (review.kind ? shiftLabels[review.kind] : shiftName(review) + ' shift'),
+      )
       book(w, review.bonus ?? 0, name + ' · update accepted')
       const beforeGoal = w.income < 100000
       w.income += review.income
@@ -241,12 +273,28 @@ export function advanceTo(w: World, target: number) {
       )
     }
     if (w.minute % DAY === 0) bill(w)
+    if (onFloor && (!w.freight.active || (w.freight.active.floor.jam && !finishLine))) break
   }
   return ok(w.notices[0] !== before ? w.notices[0]?.message : '')
 }
 
 export function applyCommand(w: World, c: Command): Outcome {
   switch (c.type) {
+    case 'warehouse':
+      return handleFreight(w, c)
+    case 'reviewDraft': {
+      if (!localShop(c.shop) || !unlocked(w, c.shop)) return fail('Choose an available client first.')
+      if (c.regularOnly) {
+        if (w.skills.Data < 40) return fail('Earn 40 Data XP to test a regular shift.')
+      } else {
+        if (!w.plans.includes('review') || !slotFree(w, 'review') || w.credits.review < testCost)
+          return fail('An available Reviewer with ' + testCost + ' credits is required.')
+        w.credits.review -= testCost
+      }
+      const result = reviewDraft(w, c.shop, c.regularOnly)
+      w.community.test = result
+      return ok()
+    }
     case 'maintenance':
     case 'storeBlocks':
     case 'forgetBlocks':
@@ -258,6 +306,7 @@ export function applyCommand(w: World, c: Command): Outcome {
     case 'patchShift': {
       const error = studioCommand(w, c)
       if (error) return fail(error)
+      if (c.type === 'script' || c.type === 'openShift') w.intro = false
       if (c.type === 'license' && c.host === null) return ok('Daily service stopped. Equipment released.')
       if (c.type === 'passJob') return ok('Request declined. Hosting stays unchanged.')
       if (c.type === 'maintenance') return ok(agents[c.agent].name + ' set up a backup route for tonight.')
@@ -281,14 +330,16 @@ export function applyCommand(w: World, c: Command): Outcome {
       w.speed = c.speed
       return ok()
     case 'advance':
-      return advanceTo(w, c.minutes === 'next' ? nextEvent(w) : w.minute + c.minutes)
+      return advanceTo(w, c.minutes === 'next' ? nextEvent(w) : w.minute + c.minutes, c.finishLine)
     case 'skip':
+      w.intro = false
       w.tutorial = false
       return ok()
     case 'study':
       if (w.awards.includes('study' + c.skill)) return fail('Lesson completed.')
       return schedule(w, { type: 'study', skill: c.skill }, 90)
     case 'gig':
+      if (w.community.lastRepair === day(w.minute)) return fail('Another callout arrives tomorrow.')
       return schedule(w, { type: 'gig' }, 180)
     case 'onCall': {
       if (c.agent === null) {
@@ -302,7 +353,8 @@ export function applyCommand(w: World, c: Command): Outcome {
     case 'plan': {
       const a = c.agent
       if (a === 'free') return fail('Generalist is included.')
-      if (w.studio.active?.agent === a) return fail('This agent is covering checkout until the shift ends.')
+      if (w.studio.active?.agent === a || w.freight.active?.agent === a)
+        return fail('This agent is on duty until the shift ends.')
       if (w.plans.includes(a)) {
         if (w.studio.onCall === a) delete w.studio.onCall
         w.plans = w.plans.filter((v) => v !== a)
@@ -314,8 +366,6 @@ export function applyCommand(w: World, c: Command): Outcome {
       return ok(agents[a].name + ' available.')
     }
     case 'buy':
-      if (c.item === 'rack' && updateCount(w) < 2)
-        return fail('Deliver two client updates to unlock the server rack.')
       if (w.owned.includes(c.item) || w.cash < equipment[c.item].cost)
         return fail('Already owned or insufficient cash.')
       book(w, -equipment[c.item].cost, equipment[c.item].name)

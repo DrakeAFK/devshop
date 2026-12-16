@@ -2,6 +2,7 @@ import { agents, devices } from './content'
 import type { World, Device, Work, Worker } from './types'
 export const slotFree = (w: World, worker: Worker) =>
   w.studio.active?.agent !== worker &&
+  w.freight.active?.agent !== worker &&
   w.tasks.filter((t) => t.status === 'running' && t.worker === worker).length <
     (worker === 'me' ? 1 : agents[worker].slots)
 export function usage(w: World, d: Device, omitLicense?: import('./studio').Shop) {
@@ -13,7 +14,12 @@ export function usage(w: World, d: Device, omitLicense?: import('./studio').Shop
     ram += app.license.lanes
     slots += Math.ceil(app.license.lanes / 3)
   }
-  const shift = w.studio.active
+  for (const [shop, site] of Object.entries(w.freight.sites)) {
+    if (shop === omitLicense || site.live?.host !== d) continue
+    ram += site.live.lanes
+    slots += Math.ceil(site.live.lanes / 3)
+  }
+  const shift = w.studio.active ?? w.freight.active
   if (shift?.rig === d) {
     ram += shift.lanes
     slots += Math.ceil(shift.lanes / 3)

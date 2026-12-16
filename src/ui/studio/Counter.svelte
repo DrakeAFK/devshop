@@ -1,11 +1,23 @@
 <script lang="ts">
-  import { venues, type Shop } from '../../game/studio'
+  import { venues, type Shop, type Receipt } from '../../game/studio'
+  import Weather from '../Weather.svelte'
   let {
     shop,
     stock,
     turn = 0,
+    capacity,
+    ticket,
+    sold = false,
     mood = 'waiting',
-  }: { shop: Shop; stock: number; turn?: number; mood?: 'waiting' | 'ok' | 'missed' | 'rescued' } = $props()
+  }: {
+    shop: Shop
+    stock: number
+    turn?: number
+    capacity: number
+    ticket?: Receipt['input']
+    sold?: boolean
+    mood?: Receipt['status'] | 'waiting'
+  } = $props()
 
   const storefronts = {
     C01: { sign: 'MAPLE ST', light: '#ffb555', wall: '#683a32' },
@@ -14,10 +26,24 @@
     C05: { sign: 'NORTH DOCK', light: '#82bfff', wall: '#283e57' },
     inbox: { sign: '', light: '#82bfff', wall: '#283e57' },
   }
-  const store = $derived(storefronts[shop])
+  const store = $derived(storefronts[shop as keyof typeof storefronts])
   const skins = ['#e5a06e', '#a15a3f', '#f4c791', '#cf7d51']
   const jackets = ['#ac7844', '#368676', '#ca5e3c', '#506ca2', '#865998']
-  const stockSlots = $derived(Math.ceil((14 * stock) / venues[shop].stock))
+  const stockSlots = $derived(Math.ceil((14 * stock) / capacity))
+  const returning = $derived(ticket?.event === 'return')
+  const requested = $derived(ticket?.quantity ?? 0)
+  const unit = $derived(
+    shop === 'C01' ? 'box' : shop === 'theater' ? 'seat' : shop === 'C04' ? 'bike' : 'kit',
+  )
+  const order = $derived(
+    (returning ? 'Back ' : '') +
+      requested +
+      ' ' +
+      unit +
+      (requested > 1 ? (unit === 'box' ? 'es' : 's') : ''),
+  )
+  const declined = $derived(!returning && !sold && (mood === 'ok' || mood === 'rescued'))
+  const response = $derived(declined ? (stock === 0 ? 'Sold out' : 'Declined') : order)
 </script>
 
 {#snippet person(x: number, y: number, n: number, staff = false)}
@@ -52,7 +78,13 @@
   viewBox="0 0 228 94"
   shape-rendering="crispEdges"
   role="img"
-  aria-label={venues[shop].name + ' counter, ' + stock + ' ' + venues[shop].item + ' available'}
+  aria-label={venues[shop].name +
+    ' counter, ' +
+    stock +
+    ' ' +
+    venues[shop].item +
+    ' available' +
+    (ticket ? ' · ' + order : '')}
   class="pixel-counter"
 >
   <defs>
@@ -84,6 +116,7 @@
   />
   <path fill="#dd5b4f" d="M191 24h4v22h-4zM156 44h9v2h-9z" />
   <path fill="#52658b" d="M120 59h108v5H120zM176 39h12v2h-12zM144 40h6v2h-6z" />
+  <Weather x={119} y={7} width={109} height={55} />
   <path
     fill="#151b28"
     d="M118 0h110v7H118zM119 12h109v2H119zM160 0h3v69h-3zM204 0h3v69h-3zM119 54h109v3H119zM119 64h109v9H119z"
@@ -158,20 +191,85 @@
     <rect x={i * 11} y="63" width="2" height="16" fill="#191927" opacity=".7" />
   {/each}
   {#key turn}
-    <g class="at-till">
+    <g class="customers">
       {@render person(143, 85, turn + 1)}
-      {#if mood !== 'waiting'}
+      {@render person(177, 83, turn + 2)}
+      {@render person(212, 86, turn + 3)}
+    </g>
+    {#if ticket}
+      <g class="request">
+        <path fill="#101622" d="M125 6h98v20h-73l-6 6-1-6h-18z" />
         <path
-          fill={mood === 'ok' ? '#68eebb' : mood === 'missed' ? '#ff8973' : '#ffbe47'}
-          d="M133 12h21v14h-8l-3 3-3-3h-7z"
+          fill={mood === 'ok' ? '#86f2c4' : mood === 'missed' ? '#ff9582' : '#ffce6c'}
+          d="M126 7h96v18h-73l-4 4v-4h-19z"
         />
         <path
           fill="#141821"
-          d={mood === 'ok' ? 'M138 19l2-2 3 3 5-5 2 2-7 7z' : 'M142 14h3v6h-3zM142 21h3v3h-3z'}
+          d={mood === 'ok' ? 'M130 16l2-2 3 3 5-5 2 2-7 7z' : 'M134 10h3v7h-3zM134 18h3v3h-3z'}
         />
-      {/if}
-    </g>
+        <text
+          fill="#141821"
+          font-size="9"
+          font-family="IBM Plex Mono, monospace"
+          font-weight="bold"
+          x="182"
+          y="19"
+          text-anchor="middle"
+        >
+          {response}
+        </text>
+      </g>
+    {/if}
+    {#if sold && shop === 'C01'}
+      <g class="sale">
+        {#each Array(Math.min(requested, 3)) as _, i}
+          <g transform="translate(118 {48 - i * 8})">
+            <path fill="#412728" d="M0 0h13v8H0z" />
+            <path fill="#dd8544" d="M1 2h11v5H1z" />
+            <path fill="#ffce82" d="M0 0h13v2H0zM5 2h2v5H5z" />
+            <path fill="#fff1c6" d="M4 -1h2v1H4zM7 -1h2v1H7z" />
+          </g>
+        {/each}
+      </g>
+    {/if}
   {/key}
-  {@render person(177, 83, turn + 3)}
-  {@render person(212, 86, turn + 4)}
 </svg>
+
+<style>
+  .customers {
+    animation: approach 0.34s steps(12);
+  }
+  .request {
+    animation: ask 0.2s steps(5) 0.18s backwards;
+  }
+  .sale {
+    animation: handover 0.42s steps(12) 0.35s both;
+  }
+  @keyframes approach {
+    from {
+      transform: translateX(33px);
+    }
+    50% {
+      transform: translate(16px, -2px);
+    }
+  }
+  @keyframes ask {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes handover {
+    from {
+      transform: translateX(-64px);
+      opacity: 0;
+    }
+    50% {
+      transform: translate(-32px, -10px);
+      opacity: 1;
+    }
+    to {
+      transform: translate(11px, 9px);
+    }
+  }
+</style>

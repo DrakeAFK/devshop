@@ -86,7 +86,9 @@
         <ArrowRight size={16} />
       </button>
     {/if}
-    <button class="full" onclick={() => game.go('Workspace')}><Monitor size={16} /> Back to Workspace</button>
+    <button class="full" onclick={() => game.go('Workspace')}>
+      <Monitor size={16} /> Back to Workspace
+    </button>
     <button class="link" onclick={() => (completed = false)}>
       Manage hosting <ChevronRight size={15} />
     </button>
@@ -116,10 +118,7 @@
       </div>
     {:else if app.accepted}
       <b class="gold">Delivered · {app.stopped ? 'service paused' : 'choose who runs it'}</b>
-      <small>
-        You’ve received your shift pay. Pick a plan to earn at midnight. You can switch or stop later in
-        Operations.
-      </small>
+      <small> Pick a plan to earn at midnight. You can switch or stop later in Operations. </small>
     {:else}
       <small>Earn 4★ and resolve code issues to deliver your first release.</small>
     {/if}
@@ -174,8 +173,8 @@
             </div>
           </div>
           <small>
-            Rival tonight · {money(rivalPrice(tomorrow))}/day. At 95% success, match to gain one shop or beat
-            it to gain two. {live?.policy.rate === 'reports'
+            Westbridge Systems tonight · {money(rivalPrice(tomorrow))}/day. At 95% success, match to gain one
+            shop or beat it to gain two. {live?.policy.rate === 'reports'
               ? 'Team reports raise your price ceiling by $2, up to $6.'
               : 'Reach four shops to unlock team reports and raise your price ceiling by $2, up to $6.'}
           </small>
@@ -246,6 +245,11 @@
             : ''}
         {:else}You can take over when business grows.{/if}
       </small>
+      {#if shop !== 'inbox' && host !== 'client'}
+        <small class:gold={plan.correct / plan.total < 0.8}>
+          Below 80% service your rate drops to $0.60 and trust slips. Hit 95% with sales to build trust.
+        </small>
+      {/if}
       {#if plan.event}<small class="gold">
           {plan.event.title} · {host === 'client'
             ? 'Manage hosting to qualify for ' + money(plan.event.bonus)
@@ -286,7 +290,7 @@
         </button>
         {#if !replay && live.receipts.length}<button
             class="link"
-            disabled={!!w.studio.active}
+            disabled={!!w.studio.active || !!w.freight.active}
             onclick={() => game.open(shop, 'income')}
           >
             Replay in Studio <ChevronRight size={14} />

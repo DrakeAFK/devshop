@@ -54,8 +54,17 @@
   })
   onMount(() => {
     void game.init()
+    // Advance a moving line one cell at a time. The world owns all timing
+    // and billing. A normal shift retains its one-second group scheduler.
+    let phase = 0
     const tick = setInterval(() => {
+      phase = (phase + 1) % 16
       if (w.speed && !game.drawer && !document.hidden) {
+        if (w.freight.active) {
+          if (phase % (16 / w.speed) === 0) game.send({ type: 'advance', minutes: 1 })
+          return
+        }
+        if (phase !== 0) return
         const shift = w.studio.active
         const untilGroup = shift ? shift.next - w.minute : w.speed
         const errors = shift?.records.some((r) => r.status === 'missed')
@@ -65,7 +74,7 @@
           game.tell('First missed request. Clock paused. Tap the request to replay it.', true)
         }
       }
-    }, 1000)
+    }, 1000 / 16)
     return () => clearInterval(tick)
   })
 </script>
@@ -131,7 +140,8 @@
           onclick={() => game.go(name as View)}
         >
           <Icon size={22} strokeWidth={1.8} />{name}
-          {#if (name === 'Studio' && w.studio.active) || (name === 'Jobs' && alerts.length)}<i></i>{/if}
+          {#if (name === 'Studio' && (w.studio.active || w.freight.active)) || (name === 'Jobs' && alerts.length)}<i
+            ></i>{/if}
         </button>
       {/each}
       <div class="grow"></div>
@@ -139,7 +149,7 @@
     </nav>
     <main class:bench={game.view === 'Studio'}>
       {#if game.view === 'Workspace'}<Home />
-      {:else if game.view === 'Studio'}{#key game.shop + workingPolicy(w.studio.apps[game.shop]).revision}<Studio
+      {:else if game.view === 'Studio'}{#key game.world.seed + game.shop + workingPolicy(w.studio.apps[game.shop]).revision}<Studio
             shop={game.shop}
           />{/key}
       {:else if game.view === 'Jobs'}<Jobs />

@@ -1,3 +1,4 @@
+import { isWarehouse } from './warehouseCatalog'
 import {
   validFields,
   type Block,
@@ -29,6 +30,7 @@ export const software = {
   },
 }
 export function eventName(s: string, event: Trigger) {
+  if (isWarehouse(s)) return event === 'order' ? 'parcel scanned' : 'timer fires'
   if (s === 'inbox') return event === 'order' ? 'quote arrives' : 'inbox opens'
   if (s === 'C04') return event === 'order' ? 'bikes go out' : 'bikes return'
   if (event === 'order') return 'order arrives'

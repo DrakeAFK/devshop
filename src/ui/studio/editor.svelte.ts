@@ -1,3 +1,5 @@
+import { isWarehouse } from '../../game/warehouseCatalog'
+import { sensors, namesIn } from '../../game/blocks'
 import type { Block, Frame, Op, Place, Program, Trigger } from '../../game/blocks'
 import { flatten, rearrange, palette } from '../../game/blocks'
 import { copy } from '../../game/runtime'
@@ -6,6 +8,7 @@ import type { Shop } from '../../game/studio'
 import { game } from '../../session.svelte'
 
 export const labels: Record<Op, string> = {
+  route: 'Send',
   save: 'Save record',
   show: 'Show',
   mail: 'Send email',
@@ -18,6 +21,7 @@ export const labels: Record<Op, string> = {
   log: 'Watch value',
 }
 export const notes: Record<Op, string> = {
+  route: 'Choose a bay or wait for another scan. This ends the scan script.',
   save: 'Save the current request to the private inbox.',
   show: 'Display information in the app. Protect private records with a condition first.',
   mail: 'Send the current form to the owner or the person who filled it in.',
@@ -32,8 +36,21 @@ export const notes: Record<Op, string> = {
 
 export class Editor {
   shop!: Shop
-  choices = $derived(isService(this.shop) ? paletteFor(this.shop) : palette)
+  pane = $state<'line' | 'program'>('line')
+  expanded = $state(false)
   current = $state<Trigger>('order')
+  draft = $derived(game.world.studio.apps[this.shop].draft)
+  names = $derived(namesIn(this.draft))
+  warehouse = $derived(isWarehouse(this.shop))
+  choices = $derived(
+    this.warehouse
+      ? ((this.current === 'order'
+          ? ['if', 'route', 'math', 'repeat', 'log']
+          : ['if', 'math', 'repeat', 'log']) as Op[])
+      : isService(this.shop)
+        ? paletteFor(this.shop)
+        : palette,
+  )
   cursor = $state<Place | null>(null)
   moving = $state<number | null>(null)
   dragging = $state<Op | number | null>(null)
@@ -44,7 +61,6 @@ export class Editor {
   highlighted = $derived(this.trace[this.frame]?.id)
   history = $state.raw<Program[]>([])
   future = $state.raw<Program[]>([])
-  draft = $derived(game.world.studio.apps[this.shop].draft)
   blocks = $derived(this.draft[this.current])
   constructor(shop: Shop) {
     this.shop = shop
@@ -55,7 +71,18 @@ export class Editor {
     this.dragging = null
     this.over = ''
   }
+  showProgram() {
+    this.expanded = false
+    this.pane = 'program'
+    if (window.matchMedia('(max-width: 855px)').matches)
+      requestAnimationFrame(() =>
+        document.querySelector('.warehouseTabs')?.scrollIntoView({ block: 'start' }),
+      )
+  }
   event(key: Trigger) {
+    this.trace = []
+    this.frame = 0
+    this.playing = false
     this.current = key
     this.reset()
   }
@@ -68,6 +95,9 @@ export class Editor {
         this.history = [...this.history.slice(-39), prior]
         this.future = []
       }
+      this.trace = []
+      this.playing = false
+      this.frame = 0
       this.reset()
     }
   }
@@ -103,7 +133,21 @@ export class Editor {
     if (next && typeof source === 'string') {
       const prior = new Set(flatten([...this.draft.order, ...this.draft.return]).map((b) => b.id))
       const inserted = flatten(next[this.current]).find((b) => !prior.has(b.id))
-      if (!isService(this.shop) && this.current === 'return') {
+      if (this.warehouse && inserted) {
+        if (inserted.op === 'if')
+          Object.assign(
+            inserted,
+            this.current === 'return'
+              ? { left: 'waiting', compare: '>', right: 2 }
+              : this.shop === 'freight'
+                ? { left: 'weight', compare: '>', right: 10 }
+                : { left: 'destination', compare: '=', right: 1 },
+          )
+        if (inserted.op === 'math') Object.assign(inserted, { target: 'memory', value: 1 })
+        if (inserted.op === 'log') inserted.value = 'queueA'
+        if (inserted.op === 'repeat') inserted.times = 2
+      }
+      if (!this.warehouse && !isService(this.shop) && this.current === 'return') {
         if (inserted?.op === 'reply') inserted.decision = 'returned'
         if (inserted?.op === 'math' && !this.blocks.length)
           Object.assign(inserted, { target: 'stock', operator: '+', value: 'quantity' })
@@ -120,8 +164,12 @@ export class Editor {
   compatible(blocks: Block[]) {
     return flatten(blocks).every((b) => {
       if (!(this.choices as readonly Op[]).includes(b.op)) return false
+      const values = [...Object.values(b), ...Object.values((b.op === 'if' && b.also) || {})]
+      if (this.warehouse)
+        return !values.some((x) => ['quantity', 'price', 'paid', 'stock', 'staff', 'valid'].includes(x))
+      if (values.some((x) => sensors.includes(x))) return false
       if (isService(this.shop)) return b.op !== 'reply' || b.decision !== 'returned'
-      return !Object.values(b).some((x) => ['valid', 'staff'].includes(x))
+      return !values.some((x) => ['valid', 'staff'].includes(x))
     })
   }
   reuse(blocks: Block[]) {

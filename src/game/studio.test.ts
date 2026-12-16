@@ -77,11 +77,11 @@ it('moves, duplicates and deletes nested stacks without cycles or shared ids', (
   const here = { parent: 1, branch: 'yes', at: 1 } as const
   expect(rearrange(p, 'order', 1, here)).toBeNull()
   const q = rearrange(p, 'order', 'repeat', here)!
-  const r = rearrange(q, 'order', 3, { parent: 6, branch: 'yes', at: 0 })!
-  const clone = rearrange(r, 'order', 6, here, true)!
-  expect(flatten(clone.order)).toHaveLength(8)
+  const r = rearrange(q, 'order', 3, { parent: 8, branch: 'yes', at: 0 })!
+  const clone = rearrange(r, 'order', 8, here, true)!
+  expect(flatten(clone.order)).toHaveLength(10)
   expect(validProgram(clone)).toBe(true)
-  expect(rearrange(clone, 'order', 7, null)).toEqual(r)
+  expect(rearrange(clone, 'order', 9, null)).toEqual(r)
   expect(p).toEqual(starter())
 })
 
@@ -89,7 +89,8 @@ it('rolls back bad sales, traces real variable changes and accepts different cor
   const bad = serve('C01', starter(), till, order)
   expect(bad.detail).toContain('Expected $8')
   expect(bad.after).toEqual(till)
-  expect(bad.run.trace[1].stock).toBe(2)
+  expect(bad.run.trace[1].stock).toBe(1)
+  expect(bad.run.trace.at(-1)).toMatchObject({ total: 8, payment: 4 })
   const good = serve('C01', build('C01'), till, order)
   expect(good.issue).toBe('')
   expect(good.after.stock).toBe(1)
@@ -120,7 +121,9 @@ it('bounds nested loops and rejects division by zero without breaking the counte
 
 it('resumes a paid shift, saves a live fix and preserves the missed receipt and single payout', () => {
   const w = createWorld()
-  expect(unlocked(w, 'C04')).toBe(false)
+  expect(unlocked(w, 'C04')).toBe(true)
+  expect(unlocked(w, 'inbox')).toBe(true)
+  expect(unlocked(w, 'C05')).toBe(false)
   act(w, { type: 'openShift', rig: 'notebook', shop: 'C01', busy: false, agent: null })
   expect(nextEvent(w)).toBe(w.minute + interval)
   advanceTo(w, nextEvent(w))
@@ -156,7 +159,7 @@ it('makes capacity, paid rental and agent coverage compete with local work and c
   act(w, { ...shift, agent: 'free' })
   expect(slotFree(w, 'free')).toBe(false)
   expect(usage(w, 'notebook').ram).toBe(4)
-  expect(applyCommand(w, { type: 'gig' }).ok).toBe(false)
+  expect(applyCommand(w, { type: 'study', skill: 'Web' }).ok).toBe(false)
   finish(w)
   expect(w.studio.apps.C04.report?.assisted).toBe(4)
   expect(w.studio.apps.C04.report?.income).toBe(forecastPay.net)
@@ -165,7 +168,7 @@ it('makes capacity, paid rental and agent coverage compete with local work and c
   expect(w.studio.apps.C04.best).toBe(4)
   const cloud = deserialize(serialize(w))
   act(cloud, { ...shift, rig: 'cloud' })
-  expect(cloud.cash).toBe(w.cash - 5400)
+  expect(cloud.cash).toBe(w.cash - 3000)
   finish(cloud)
   expect(cloud.studio.apps.C04.best).toBe(5)
   act(w, { type: 'buy', item: 'ram' })
@@ -189,8 +192,8 @@ it('settles the licensed snapshot on normal and market days, shares hardware and
   expect(hosting(w, 'notebook', 3).lanes).toBe(0)
   const cash = w.cash
   advanceTo(w, DAY * 2)
-  expect(app.license?.last).toBe(2040)
-  expect(w.cash).toBe(cash + 2040 - 100)
+  expect(app.license?.last).toBe(1020)
+  expect(w.cash).toBe(cash + 1020 - 100)
   expect(app.license?.receipts.filter((r) => r.status === 'missed')).toHaveLength(9)
   expect(app.license?.receipts.some((r) => r.input.price === 6)).toBe(true)
   expect(deserialize(serialize(w))).toEqual(w)
@@ -211,6 +214,9 @@ it('runs the three shops through refunds and premium prices to reach the indepen
   act(w, { type: 'openShift', shop: 'C05', rig: 'cloud', busy: true, agent: null })
   finish(w)
   expect(w.studio.apps.C05.busyBest).toBe(5)
+  // A single set of deliveries no longer finances two machines.
+  expect(applyCommand(w, { type: 'buy', item: 'workstation' }).ok).toBe(false)
+  w.cash = 180000
   act(w, { type: 'buy', item: 'workstation' })
   act(w, { type: 'buy', item: 'desktop' })
   act(w, { type: 'license', shop: 'C05', host: 'workstation' })
@@ -246,24 +252,24 @@ it('pays regular and rush shifts separately, restores earlier totals and require
   expect(app.accepted).toEqual(build('C01'))
   expect(app.license).toBeUndefined()
   act(w, { type: 'openShift', shop: 'C01', rig: 'cloud', busy: true, agent: null })
-  expect(w.cash).toBe(22100)
+  expect(w.cash).toBe(24500)
   finish(w)
-  expect(w.cash).toBe(41100)
-  expect([app.regularNet, app.rushNet]).toEqual([9500, 13600])
+  expect(w.cash).toBe(29300)
+  expect([app.regularNet, app.rushNet]).toEqual([9500, 1800])
   const off = deserialize(serialize(w))
   advanceTo(off, DAY)
-  expect(off.cash).toBe(41100)
+  expect(off.cash).toBe(29300)
   act(w, { type: 'license', shop: 'C01', host: 'client' })
   const old = deserialize(serialize(w))
   expect(old.cash).toBe(w.cash)
   expect(old.studio.apps.C01).toMatchObject({
     regularNet: 9500,
-    rushNet: 13600,
+    rushNet: 1800,
     license: { host: 'client' },
     accepted: build('C01'),
   })
   advanceTo(old, DAY)
-  expect(old.cash).toBe(41555)
+  expect(old.cash).toBe(29755)
 })
 
 it('reuses nested blocks between projects with independent ids and snapshots', () => {
@@ -291,6 +297,7 @@ it('lets a returning client move to reserved hardware for a surge and an agent p
   act(w, { type: 'license', host: 'client', shop: 'C01' })
   advanceTo(w, DAY * 2)
   expect(w.studio.spotlight?.due).toBe(4)
+  w.cash = 60000
   act(w, { type: 'buy', item: 'desktop' })
   act(w, { type: 'license', host: 'desktop', shop: 'C01', lanes: 9 })
   expect(hosting(w, 'desktop', 12).lanes).toBe(3)
@@ -311,12 +318,13 @@ it('lets a returning client move to reserved hardware for a surge and an agent p
   expect(applyCommand(w, maintenance).ok).toBe(false)
   const covered = deserialize(serialize(w))
   advanceTo(covered, DAY * 4)
-  expect(covered.cash - missed.cash).toBe(w.studio.spotlight!.bonus + 120)
+  expect(covered.cash - missed.cash).toBe(w.studio.spotlight!.bonus + forecast.waves[2] * 120)
   act(covered, { type: 'license', host: 'cloud', shop: 'C01' })
   expect(hosting(covered, 'desktop', 12).lanes).toBe(12)
   const cash = covered.cash
+  const forecastDaySix = projection(covered, 'C01', 'cloud', 6, 6, 1)
   advanceTo(covered, DAY * 5)
-  expect(covered.cash - cash).toBe(26 * 120 - 6 * 250)
+  expect(covered.cash - cash).toBe(forecastDaySix.total * 120 - forecastDaySix.peak * 250)
   act(covered, { type: 'license', host: 'client', shop: 'C01' })
   expect(covered.studio.apps.C01.license?.host).toBe('client')
 })
@@ -483,6 +491,7 @@ it.each(checkoutShops)('keeps %s revisable past v10 and bills only the installed
   let w = createWorld(12)
   w.cash = 250000
   expect(applyCommand(w, { type: 'buy', item: 'rack' }).ok).toBe(false)
+  w.cash = 450000
   for (const s of checkoutShops) {
     open(w, s)
     finish(w)
@@ -526,13 +535,14 @@ it.each(checkoutShops)('keeps %s revisable past v10 and bills only the installed
   expect(rates.size).toBeGreaterThanOrEqual(2)
 })
 
-it('reserves the work machine on a callout and awards a study bonus once', () => {
+it('uses client equipment on a callout and awards a study bonus once', () => {
   const w = createWorld()
   act(w, { type: 'gig' })
-  expect(usage(w, 'notebook').slots).toBe(1)
+  expect(usage(w, 'notebook').slots).toBe(0)
   expect(applyCommand(w, { type: 'study', skill: 'Web' }).ok).toBe(false)
   act(w, { type: 'advance', minutes: 'next' })
   expect(w.cash).toBe(21000)
+  expect(applyCommand(w, { type: 'gig' }).ok).toBe(false)
   act(w, { type: 'study', skill: 'Web' })
   act(w, { type: 'advance', minutes: 'next' })
   expect(w.skills.Web).toBe(20)

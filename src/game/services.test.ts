@@ -5,12 +5,17 @@ import { serve, unlocked, interval } from './studio'
 import { advanceTo, applyCommand, createWorld } from './world'
 import { serialize, deserialize } from './save'
 import { DAY } from './content'
+import { milestones } from './community'
 import type { World } from './types'
 
 // Example programs made only from the blocks exposed in the editor.
 function script(_s: Service): Program {
   let id = 0
-  const reply = (accept = true): Block => ({ op: 'reply', id: ++id, decision: accept ? 'accept' : 'decline' })
+  const reply = (accept = true): Block => ({
+    op: 'reply',
+    id: ++id,
+    decision: accept ? 'accept' : 'decline',
+  })
   const show = (mode: 'list'): Block => ({
     op: 'show',
     id: ++id,
@@ -43,7 +48,6 @@ function launch(w: World, s: Service, p: Program, busy = false) {
 
 it('prices a published inbox against normal and market-day demand', () => {
   const w = createWorld()
-  w.studio.apps.C04.best = 5
   launch(w, 'inbox', script('inbox'))
   advanceTo(w, w.minute + 6 * interval)
   expect(applyCommand(w, { type: 'license', shop: 'inbox', host: 'client' }).ok).toBe(true)
@@ -59,7 +63,6 @@ it('prices a published inbox against normal and market-day demand', () => {
 
 it('grows a product, loses shops when overpriced and charges for cloud even on a bad night', () => {
   const w = createWorld()
-  w.studio.apps.C04.best = 5
   launch(w, 'inbox', script('inbox'))
   advanceTo(w, w.minute + interval * 6)
   expect(applyCommand(w, { type: 'license', shop: 'inbox', host: 'cloud' }).ok).toBe(true)
@@ -76,9 +79,25 @@ it('grows a product, loses shops when overpriced and charges for cloud even on a
   expect(w.cash).toBe(balance - 250)
 })
 
+it('remembers winning all twelve shops even after losing a renewal to Westbridge', () => {
+  const w = createWorld(11)
+  launch(w, 'inbox', script('inbox'))
+  advanceTo(w, w.minute + interval * 6)
+  applyCommand(w, { type: 'license', shop: 'inbox', host: 'cloud' })
+  applyCommand(w, { type: 'productPrice', price: 200 })
+  advanceTo(w, 8 * DAY)
+  expect(w.studio.audience.shops).toBe(12)
+  applyCommand(w, { type: 'productPrice', price: 600 })
+  advanceTo(w, 10 * DAY)
+  expect(w.studio.audience.shops).toBeLessThan(12)
+  expect(w.studio.audience.reason).toContain('Westbridge')
+  expect(w.community.letters.filter((l) => l.title === 'All twelve shops')).toHaveLength(1)
+  const saved = deserialize(serialize(w))
+  expect(milestones(saved).find((m) => m.title === 'Product developer')?.progress).toBe(1)
+})
+
 it('keeps the inbox private and only offers reporting after four shops subscribe', () => {
   const w = createWorld(31)
-  w.studio.apps.C04.best = 5
   const p = script('inbox')
   const before = { stock: 0, memory: 0 }
   const stranger = sample(4, 'Bo')
@@ -97,5 +116,6 @@ it('keeps the inbox private and only offers reporting after four shops subscribe
   launch(w, 'inbox', p)
   advanceTo(w, w.minute + interval * 6)
   expect(app.report?.stars).toBe(5)
+  expect(app.report).toMatchObject({ kind: 'update', income: 17500, bonus: 17500 })
   expect(deserialize(serialize(w)).studio.apps.inbox.policy.revision).toBe(2)
 })

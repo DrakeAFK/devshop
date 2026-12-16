@@ -17,33 +17,43 @@ Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/) or the local URL printed b
 
 For a phone on the same Wi-Fi, use `npm run dev -- --host` and open Vite’s Network URL. Append `#studio` to jump straight to the editor. Saves belong to the browser and address. Use Settings → Export save and Import save to move a career between devices.
 
-## Play a Studio shift
+## Start a career
 
-1. Open [Studio](http://127.0.0.1:5173/#studio) or select it in the sidebar. At Maple Street Bakery, press **Order** with the default quantity of two. Use **Watch run** below the blocks to follow the order. Pause or step through the changes in stock and payment. Playback reads the recorded result without placing another order. Try one box and try an order larger than the stock on hand.
-2. Edit the blocks directly. Drag from the palette or tap a plus to insert above a block. Tap a grip and a gap to move a stack. Use **Replay last input** to retry with the original inventory. Practice is free. For projects with two events, use the numbered script tabs above the blocks. Bike rentals need a script for bikes going out and another for bikes coming back. Both share stock.
-3. Choose **Plan paid shift**. Compare the forecast as you switch computers or add agent backup. Orange groups exceed machine capacity. **Start paid shift** sends six groups through your code. The automatic clock pauses on the first missed request. Replay it in practice, edit the blocks and use **Publish fix & resume** on Live shift. Earlier mistakes still affect pay.
-4. Earn 4★ with no unresolved code errors to deliver the app. Each regular or rush shift pays separately at close. For example, a perfect bakery shift pays $95. A perfect rush pays another $190. Renting six cloud slots costs $54 once at the start, so the two shifts together add $231 to your balance. The rental ends with the shift.
-5. Choose **Hosting** after delivery or open **Operations** later. Hand the app to the client, manage a cloud service, or reserve space on a machine you own. Only an active plan earns daily income. You can switch or stop it in Operations. A new delivery leaves the current plan and running code alone until you publish it.
-6. In **Library**, name a whole event or a single block with its nested logic. Tap a gap in another compatible script to insert a copy. You can still reuse a whole project, undo the change, or restore a live version.
-7. After publishing, choose **Find new work** or **Back to Workspace**. Use **Next event** or **Operations → Advance to midnight** to run your apps. **Jobs → Return visits** shows what prompted each request, the new rules, and how much traffic your host might need to serve.
+This playtest starts a fresh career. Earlier saves stay in their original browser database. Only schema 3 JSON exports load in this version.
 
-## Returning clients
+- **Maple Street Bakery** opens on a real practice order. Two $4 boxes just cost the customer $4. Inspect the highlighted Charge block, try another value and watch the receipt. **Watch run** steps through the recorded decisions. The first perfect shift pays $95.
+- **Studio** lets you drag blocks or tap a plus to insert above a block. Tap a grip and then a gap to move a stack. Library saves reusable copies. Try bringing the bakery checkout to bike rentals and adding a return script. Undo reverses edits in the current session.
+- **Paid shifts** run six groups through your program. At the first miss, inspect the receipt, replay the original input and publish a fix for the remaining customers. Earn 4★ to deliver. Errors and overflow reduce pay. The first successful rush at the bakery pays up to $48. Cloud for that rush costs $30 before the Web perk.
+- **Practice** costs no money or game time. A shift rental is charged upfront and ends at close, even on failure. Delivery pays once. Retesting a delivered release can certify changes without a new development fee. Live traffic brings separate support work and expansion requests.
+- **Hosting** is optional. Publish an accepted release on the client’s computer, rent cloud capacity nightly or reserve space on a machine you own. Operations shows forecasts, allows changes and advances to midnight. A new delivery leaves the installed release running until you publish.
 
-- The bakery can ask for a family discount, a packaging fee or a stamp card. If a client starts turning customers away, they may try an order limit. Watch how your changes affect the next day's receipts.
-- The rental counter needs bike returns and the supplier needs volume. A successful rush shift can help both clients see a reason to expand. The theater keeps the same software for its screenings. You can still pick up paid shifts there.
-- New requests come from live apps. Client handoffs count. **Pass** leaves your agreement intact. **Open update** starts with a copy of the accepted program. You can park it, edit the current version, and resume later.
-- Reach 4★ on the new brief to collect the bonus once. The old release keeps running until you choose hosting for the new version. You can hand it back or take over hosting as the client grows.
+## North Dock Logistics
 
-## Grow the business
+Open **Jobs → The Broken Sorter** or pick any line in Studio. All three are available immediately. On a phone, switch between **Live view** and **Program**.
 
-- **Market day** doubles base demand every third day. You can take a paid rush shift on any day after delivering that project. It has its own fee, traffic and equipment choices.
-- **Workspace** reflects your work computer, servers, paid agents and finished updates. Upgrade the notebook to handle six simultaneous requests. Complete two updates to unlock a 48-slot rack in Market.
-- **Operations** shows tomorrow’s capacity and earnings for each app. Take over hosting before a traffic surge, or let the client handle it. Prepare a backup route for scheduled maintenance with spare agent credits. An on-call agent can automate future backups.
-- **Run your own inbox** unlocks after bike rentals. Four subscribing shops can ask for staff access reports. Compare your price to the rival offer and keep service reliable to win up to twelve shops. Each extra shop adds traffic. Watch for rising cloud fees and customers leaving after a bad night.
+| Contract | Dispatch target | First fee | One-time efficiency bonus |
+| --- | --- | --- | --- |
+| The Broken Sorter | 24/30 on time, local to A and regional to B | $145 | $35 at $230 line profit |
+| Afternoon Freight | 36/48 on time and $100 line profit, A limited to 10 kg | $275 | $85 at $330 |
+| Last Truck Out | 42/56 on time including 9/14 rush, $200 line profit, B closed for minutes 40–69 | $430 | $155 at $420 |
 
-**Controls.** At 1× one real second advances one game minute. Next event jumps to the next scheduled event. Change script values inline. Use the grip to move a stack, plus to insert and Undo to reverse edits. How to play is available inside Studio.
+The scanner runs the parcel script. The first **Send** chooses a route or holds the parcel for a retry. Check queue lengths, bay availability, deadlines or weight. Named variables and memory persist across scans and optional timer events for the run. Tap a parcel or choose **Next scan** to inspect the actual readings, then test a draft against those readings. A jam can be cleared manually or by an assigned agent with credits. Live fixes affect future scans. Finish skips ahead with the installed program.
 
-**Saves.** Use one tab per game. Successful commands autosave to IndexedDB with one prior slot. Reloading resumes paused. Settings includes manual save, JSON export/import and a confirmed reset. Export before clearing browser storage or changing browser, hostname or port. Use fictional data in previews.
+Use **Setup** to test a computer, staging rails, a laser scanner or powered lifts for free. Upgrades can be rented per run or bought per line. A faster scanner can overload a slow lift. Use **Compare** to run two programs against the same load and hardware without intervention. Save up to six snapshots per line. A Reviewer can find a difficult shipment among the next seven nights.
+
+Line profit belongs to North Dock. You earn the quoted fee and any efficiency bonus at 4★ or better. Publish for a share of nightly profit. On the two larger lines, beat Westbridge Systems on three 4★ nights to raise the share by two percentage points. Operations shows previous results. A missed shipment can become paid recovery work.
+
+## Life in Riverside
+
+- Visit buildings in **Workspace** after your first delivery. Read district mail, build trust and see how one client’s growth changes demand for another. Thirty live bakery sales and a certified sorter start a morning pickup.
+- Market days double base shop traffic every third day. Client hosting also brings returning work. Open an update from the last accepted version, park it or pass. The theater keeps its original rules. Complete the theater or bike rentals to meet the wholesale supplier.
+- **Market** sells a $140 notebook upgrade for six simultaneous requests, dedicated servers and a $3,500 rack for up to 48 requests. Owned hosting competes with paid work for resources. Gear can be sold for half price. Emergency repairs in Jobs give a no-cost way back from debt.
+- Run a **Quote inbox** subscription product from the start. Compete with Westbridge on pricing and reliability for up to twelve shops. Four subscribers can request staff reports.
+- Agents can cover mistakes, test drafts, clear jams and automate maintenance backups. Paid plans charge on activation and at midnight. The four milestones in Skills can be pursued in any order.
+
+At 1× one real second advances one game minute. Next event advances the clock. Hidden tabs and open settings pause automatic time. There is no offline income.
+
+Use one tab per game. Commands autosave locally with a backup slot. Reloading resumes paused. Settings includes save, JSON export/import and confirmed reset. Practice and undo history are temporary. Export before changing browsers, origins or devices.
 
 ## Verify
 

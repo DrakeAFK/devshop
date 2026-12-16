@@ -14,33 +14,43 @@
     Radio,
     Blocks,
   } from '@lucide/svelte'
-  import { venues, royaltyTarget, shops, unlocked, recommended, forecast } from '../game/studio'
-  import { updateReady, workingPolicy, updateCount } from '../game/expansion'
+  import { venues, royaltyTarget, shops, regularShops, unlocked, recommended, forecast } from '../game/studio'
+  import { updateReady, workingPolicy } from '../game/expansion'
   import ReturnJob from './ReturnJob.svelte'
   import Spotlight from './Spotlight.svelte'
+  import { isWarehouse, warehouses } from '../game/warehouseCatalog'
+  import { milestones, shiftTerms } from '../game/community'
+  import District from './District.svelte'
+  import WarehouseHome from './WarehouseHome.svelte'
   import Desk from './Desk.svelte'
   import Badge from './Badge.svelte'
   import Queue from './Queue.svelte'
   import { game } from '../session.svelte'
-  import { devices, money, time, day } from '../game/content'
+  import { devices, equipment, money, time, day } from '../game/content'
   import { usage } from '../game/systems'
   let w = $derived(game.world)
   let shift = $derived(w.studio.active)
   let d = $derived(usage(w, w.dev))
   let done = $derived(shops.filter((s) => w.studio.apps[s].best >= 4))
-  let updates = $derived(shops.filter((s) => updateReady(w, s)))
-  let changes = $derived(updateCount(w))
+  let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
+  let goal = $derived(
+    milestones(w)
+      .filter((m) => m.progress < 1)
+      .sort((a, b) => b.progress - a.progress)[0],
+  )
   let pending = $derived(
-    done.filter(
-      (s) =>
-        w.studio.apps[s].policy.revision !== w.studio.apps[s].license?.policy.revision &&
-        !w.studio.apps[s].stopped,
+    done.filter((s) =>
+      isWarehouse(s)
+        ? !w.freight.sites[s].live
+        : w.studio.apps[s].policy.revision !== w.studio.apps[s].license?.policy.revision &&
+          !w.studio.apps[s].stopped,
     ),
   )
   let machines = $derived(w.owned.filter((i) => i !== 'ram' && i !== w.dev))
   let next = $derived(recommended(w, w.studio.reviews[0]?.shop))
   let resume = $derived(
     w.studio.lastOpened &&
+      !isWarehouse(w.studio.lastOpened) &&
       (w.studio.apps[w.studio.lastOpened].best < 4 || w.studio.apps[w.studio.lastOpened].updating)
       ? w.studio.lastOpened
       : undefined,
@@ -49,7 +59,7 @@
   let options = $derived(
     [
       ...(next || resume || shift ? [suggested] : []),
-      ...shops.filter((s) => s !== suggested && unlocked(w, s) && !done.includes(s)),
+      ...regularShops.filter((s) => s !== suggested && unlocked(w, s) && !done.includes(s)),
     ].slice(0, 4),
   )
 </script>
@@ -57,16 +67,17 @@
 <div class="page home">
   <div class="row between title">
     <h1>Workspace</h1>
-    <button class="goal plain" onclick={() => game.go(done.length ? 'Operations' : 'Jobs')}>
+    <button class="goal plain" title={goal?.goal} onclick={() => game.go(done.length ? 'Skills' : 'Jobs')}>
       <Flag size={16} class="gold" />
       {#if !done.length}
         First delivery · 4★
-      {:else if w.studio.bestDay >= royaltyTarget}
-        Independent studio · {changes} {changes === 1 ? 'update' : 'updates'}
+      {:else if !goal}
+        All four career milestones
       {:else}
-        Best daily income
-        <span class="meter"><span style:width={(100 * w.studio.bestDay) / royaltyTarget + '%'}></span></span>
-        <b class="mono">{money(w.studio.bestDay)} / {money(royaltyTarget)}</b>
+        {goal.title}
+        <span class="meter"><span style:width={100 * goal.progress + '%'}></span></span>
+        <b class="mono">{goal.value}</b>
+        <ChevronRight size={15} />
       {/if}
     </button>
   </div>
@@ -92,13 +103,21 @@
                 </button>
               {/if}
             {/each}
-            {#if !w.owned.includes('rack')}<button class="link" onclick={() => game.go('Market')}>
-                {changes < 2 ? 'Server rack · ' + changes + '/2 updates' : 'Server rack available · $1,250'}
+            {#if !w.owned.includes('rack')}
+              {@const item =
+                !w.owned.includes('ram') && w.dev === 'notebook'
+                  ? 'ram'
+                  : !w.owned.includes('server')
+                    ? 'server'
+                    : 'rack'}
+              <button class="link" onclick={() => game.go('Market')}>
+                {equipment[item].name} · {money(equipment[item].cost)}
                 <ChevronRight size={14} />
               </button>{/if}
           </div>
         {/if}
       </section>
+      {#if done.length}<District />{:else if !w.freight.active}<WarehouseHome />{/if}
       <Spotlight />
       {#if updates.length}
         <section class="pad">
@@ -118,79 +137,93 @@
           {@const plan = forecast(s, false, workingPolicy(w.studio.apps[s]).revision)}
           <button
             class="jobRow plain full"
-            disabled={!!shift && shift.shop !== s}
+            disabled={!!w.freight.active || (!!shift && shift.shop !== s)}
             onclick={() => game.open(s)}
           >
             <Badge id={s} />
             <span class="grow"><b>{venues[s].title}</b><small>{venues[s].name}</small></span>
             <span class="muted row"><Clock3 size={14} />{plan.total} requests</span>
-            <b class="cash mono">{money(plan.fee)}</b><ChevronRight size={17} />
+            <b class="cash mono">
+              {money(
+                w.studio.apps[s].updating
+                  ? w.studio.apps[s].offer!.bonus
+                  : shift?.shop === s
+                    ? shift.fee
+                    : shiftTerms(w, s, false).fee,
+              )}
+            </b><ChevronRight size={17} />
           </button>
         {:else}
           <div class="pad">
-            <b>Paid rush shifts available</b>
-            <p>Run your releases with double the traffic. Check Jobs for new requests after midnight.</p>
+            <b>Check in with your clients</b>
+            <p>Watch for support work after each night of traffic.</p>
             <button onclick={() => game.go('Jobs')}>Browse shifts <ArrowRight size={15} /></button>
           </div>
         {/each}
       </section>
     </div>
     <div class="stack">
-      <section class="guide pad">
-        <div class="eyebrow accent">
-          <Blocks />{shift ? 'On shift' : resume ? 'In progress' : done.length ? 'Next job' : 'First job'}
-        </div>
-        {#if shift}
-          <h2>{venues[shift.shop].title}</h2>
-          <p>
-            Group {shift.wave} of {venues[shift.shop].waves.length} · {shift.records.length} requests. Next group
-            at {time(shift.next)}.
-          </p>
-          <button class="primary full" onclick={() => game.open(shift.shop)}>
-            Return to shift <ArrowRight />
-          </button>
-        {:else if next || resume}
-          <h2>{venues[suggested].title}</h2>
-          {#if suggested === 'C01' && !done.length}
+      {#if w.freight.active}<div class="dockhome active"><WarehouseHome /></div>{:else}
+        <section class="guide pad">
+          <div class="eyebrow accent">
+            <Blocks />{shift ? 'On shift' : resume ? 'In progress' : done.length ? 'Next job' : 'First job'}
+          </div>
+          {#if shift}
+            <h2>{venues[shift.shop].title}</h2>
             <p>
-              The bakery charges for one box even when you order two. Try it, change the blocks and run a paid
-              shift for up to <strong>$95</strong>.
+              Group {shift.wave} of {venues[shift.shop].waves.length} · {shift.records.length} requests. Next group
+              at {time(shift.next)}.
             </p>
+            <button class="primary full" onclick={() => game.open(shift.shop)}>
+              Return to shift <ArrowRight />
+            </button>
+          {:else if next || resume}
+            <h2>{venues[suggested].title}</h2>
+            {#if suggested === 'C01' && !done.length}
+              <p>
+                The bakery charges for one box even when you order two. Try it, change the blocks and run a
+                paid shift for up to <strong>$95</strong>.
+              </p>
+            {:else}
+              <p>
+                {w.studio.apps[suggested].updating
+                  ? w.studio.apps[suggested].offer?.reason
+                  : venues[suggested].note}
+              </p>
+            {/if}
+            <button
+              class="primary full"
+              onclick={() => game.open(suggested, resume ? 'practice' : undefined)}
+            >
+              {resume ? 'Continue coding' : suggested === 'C01' ? 'Fix the checkout' : 'Open in Studio'}
+              <ArrowRight />
+            </button>
           {:else}
+            <h2>
+              {updates.length
+                ? 'New work from your clients'
+                : pending.length
+                  ? 'Ready to go live'
+                  : 'Your business is running'}
+            </h2>
             <p>
-              {w.studio.apps[suggested].updating
-                ? w.studio.apps[suggested].offer?.reason
-                : venues[suggested].note}
+              {updates.length
+                ? 'Pick an update and build on your last release.'
+                : pending.length
+                  ? 'Choose a host for your delivered apps so customers can start using them.'
+                  : 'Check your daily income or take a support shift. Clients can ask for changes as their orders come in.'}
             </p>
+            <button
+              class="primary full"
+              onclick={() => game.go(pending.length && !updates.length ? 'Operations' : 'Jobs')}
+            >
+              {pending.length && !updates.length ? 'Set up hosting' : 'Find work'}
+              <ArrowRight />
+            </button>
           {/if}
-          <button class="primary full" onclick={() => game.open(suggested, resume ? 'practice' : undefined)}>
-            {resume ? 'Continue coding' : suggested === 'C01' ? 'Fix the checkout' : 'Open in Studio'}
-            <ArrowRight />
-          </button>
-        {:else}
-          <h2>
-            {updates.length
-              ? 'New work from your clients'
-              : pending.length
-                ? 'Ready to go live'
-                : 'Your business is running'}
-          </h2>
-          <p>
-            {updates.length
-              ? 'Pick an update and build on your last release.'
-              : pending.length
-                ? 'Choose a host for your delivered apps so customers can start using them.'
-                : 'Check your daily income or run a paid rush shift. Clients can ask for changes as their orders come in.'}
-          </p>
-          <button
-            class="primary full"
-            onclick={() => game.go(pending.length && !updates.length ? 'Operations' : 'Jobs')}
-          >
-            {pending.length && !updates.length ? 'Set up hosting' : 'Find work'}
-            <ArrowRight />
-          </button>
-        {/if}
-      </section>
+        </section>
+        {#if done.length && !shift}<div class="dockhome"><WarehouseHome /></div>{/if}
+      {/if}
       {#if done.length}
         <section class="pad">
           <h3>Last midnight · {money(w.studio.lastDay)}</h3>
@@ -198,9 +231,9 @@
               {pending.length} ready to publish · choose hosting in Operations.
             </small>{/if}
           <p>
-            Best day {money(w.studio.bestDay)} / {money(royaltyTarget)} · {shops.filter(
+            Best day {money(w.studio.bestDay)} / {money(royaltyTarget)} · {regularShops.filter(
               (s) => w.studio.apps[s].license,
-            ).length} running
+            ).length + warehouses.filter((s) => w.freight.sites[s].live).length} running
           </p>
           <button class="link" onclick={() => game.go('Operations')}>
             Manage hosting <ArrowRight size={14} />
@@ -258,5 +291,13 @@
   .led.on {
     background: var(--cash);
     box-shadow: 0 0 8px #8bdcaf66;
+  }
+  @media (max-width: 1000px) {
+    .dockhome {
+      order: -1;
+    }
+    .dockhome.active {
+      order: -3;
+    }
   }
 </style>

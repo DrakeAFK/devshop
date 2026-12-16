@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { Inbox, Croissant, Ticket, Bike, Boxes } from '@lucide/svelte'
+  import { Truck, Inbox, Croissant, Ticket, Bike, Boxes } from '@lucide/svelte'
   import type { Shop } from '../game/studio'
   let { id }: { id: Shop } = $props()
   const map = {
+    sort: [Truck, '#ffbd61'],
+    freight: [Truck, '#80ddce'],
+    express: [Truck, '#da94ff'],
     inbox: [Inbox, '#7edcca'],
     C01: [Croissant, '#ffb671'],
     theater: [Ticket, '#87bfff'],

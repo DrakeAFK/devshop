@@ -3,6 +3,9 @@
   import { Copy, GripVertical, X, Plus, Move } from '@lucide/svelte'
   import {
     actions,
+    routes,
+    isNamed,
+    type Route,
     comparisons,
     operators,
     replies,
@@ -22,6 +25,15 @@
     parent = 0,
     branch = 'yes',
   }: { editor: Editor; blocks: Block[]; parent?: number; branch?: 'yes' | 'no' } = $props()
+  let naming = $state<number>()
+  let variableName = $state('')
+  function nameVariable(id: number) {
+    const name = '$' + variableName.trim()
+    if (!isNamed(name))
+      return game.tell('Start with a letter. Use up to 15 letters, digits or underscores.', true)
+    editor.edit(id, { target: name })
+    naming = undefined
+  }
 </script>
 
 {#snippet slot(at: number)}
@@ -127,7 +139,58 @@
             >
               {#each comparisons as op}<option>{op}</option>{/each}
             </select>
-            <Operand label="Right value" value={b.right} change={(right) => editor.edit(b.id, { right })} /> then
+            <Operand label="Right value" value={b.right} change={(right) => editor.edit(b.id, { right })} />
+            {b.also ? '' : 'then'}
+            {#if b.also}
+              <select
+                aria-label="Join conditions"
+                value={b.also.join}
+                onchange={(e) =>
+                  editor.edit(b.id, {
+                    also: e.currentTarget.value
+                      ? { ...b.also!, join: e.currentTarget.value as 'and' | 'or' }
+                      : undefined,
+                  })}
+              >
+                <option>and</option><option>or</option><option value="">Remove</option>
+              </select>
+              <Operand
+                label="Second left"
+                value={b.also.left}
+                change={(left) => editor.edit(b.id, { also: { ...b.also!, left } })}
+              />
+              <select
+                aria-label="Second comparison"
+                value={b.also.compare}
+                onchange={(e) =>
+                  editor.edit(b.id, { also: { ...b.also!, compare: e.currentTarget.value as Comparison } })}
+              >
+                {#each comparisons as op}<option>{op}</option>{/each}
+              </select>
+              <Operand
+                label="Second right"
+                value={b.also.right}
+                change={(right) => editor.edit(b.id, { also: { ...b.also!, right } })}
+              /> then
+            {:else if editor.warehouse}
+              <button
+                class="also"
+                title="Add another condition"
+                onclick={() =>
+                  editor.edit(b.id, { also: { join: 'and', left: 'openA', compare: '=', right: 1 } })}
+              >
+                + and/or
+              </button>
+            {/if}
+          {:else if b.op === 'route'}
+            send
+            <select
+              aria-label="Route"
+              value={b.route}
+              onchange={(e) => editor.edit(b.id, { route: e.currentTarget.value as Route })}
+            >
+              {#each Object.entries(routes) as [key, name]}<option value={key}>{name}</option>{/each}
+            </select> & stop
           {:else if b.op === 'repeat'}
             repeat <Operand
               label="Repeat count"
@@ -138,9 +201,18 @@
             <select
               aria-label="Variable"
               value={b.target}
-              onchange={(e) => editor.edit(b.id, { target: e.currentTarget.value as Variable })}
+              onchange={(e) => {
+                if (e.currentTarget.value === 'new') {
+                  e.currentTarget.value = b.target
+                  naming = b.id
+                  variableName = ''
+                } else editor.edit(b.id, { target: e.currentTarget.value as Variable })
+              }}
             >
-              {#each ['total', 'stock', 'memory'] as key}<option>{key}</option>{/each}
+              {#each [...(editor.warehouse ? ['memory', 'total'] : ['total', 'stock', 'memory']), ...editor.names] as key}<option>
+                  {key}
+                </option>{/each}
+              <option value="new">New variable…</option>
             </select>
             <select
               aria-label="Calculation"
@@ -207,6 +279,25 @@
           </button>
         </span>
       </div>
+      {#if naming === b.id && b.op === 'math'}
+        <form
+          class="row nameVar"
+          onsubmit={(e) => {
+            e.preventDefault()
+            nameVariable(b.id)
+          }}
+        >
+          <input
+            aria-label="Variable name"
+            placeholder="e.g. queued"
+            maxlength="15"
+            bind:value={variableName}
+          />
+          <button type="submit">Create</button><button type="button" onclick={() => (naming = undefined)}>
+            Cancel
+          </button>
+        </form>
+      {/if}
       {#if b.op === 'if' || b.op === 'repeat'}
         <div class="branch">
           <BlockStack {editor} blocks={b.yes} parent={b.id} />

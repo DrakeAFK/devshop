@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import {
     Blocks,
+    Route,
     Library,
     Undo2,
     Redo2,
@@ -34,10 +35,15 @@
   import BlockStack from './BlockStack.svelte'
   import Playback from './Playback.svelte'
   import Register from './Register.svelte'
+  import { isWarehouse } from '../../game/warehouseCatalog'
+  import { scenarios } from '../../game/warehouse'
+  import Warehouse from './Warehouse.svelte'
   import './studio.css'
+  import './warehouse.css'
   let { shop }: { shop: Shop } = $props()
   const editor = new Editor(untrack(() => shop))
   const icons = {
+    route: Route,
     save: Database,
     show: Monitor,
     mail: Mail,
@@ -49,6 +55,7 @@
     reply: MessageCircle,
     log: Eye,
   }
+  let dock = $derived(isWarehouse(shop) ? scenarios[shop] : undefined)
   let studio = $derived(game.world.studio)
   let app = $derived(studio.apps[shop])
   let policy = $derived(workingPolicy(app))
@@ -99,14 +106,19 @@
 </script>
 
 <svelte:window onkeydown={keyboard} />
-<div class="studio">
+<div
+  class="studio"
+  class:dockStudio={!!dock}
+  class:lineOnly={editor.expanded}
+  class:programPane={editor.pane === 'program'}
+>
   <div class="studioHead row wrap">
     <h1>Studio</h1>
     <div class="shopChooser row">
       <select
         aria-label="Current project"
         value={shop}
-        disabled={!!studio.active}
+        disabled={!!studio.active || !!game.world.freight.active}
         onchange={(e) => game.open(e.currentTarget.value as Shop)}
       >
         {#each shops.filter((s) => unlocked(game.world, s)) as s}
@@ -118,93 +130,137 @@
       <button class="plain" onclick={() => game.go('Jobs')}><BriefcaseBusiness size={15} />All jobs</button>
     </div>
     <div class="grow"></div>
-    {#if studio.reviews.length}
+    {#if studio.reviews.length || game.world.freight.last}
       <button class="link" onclick={() => game.go('Operations')}>
         Daily income <ChevronRight size={14} />
       </button>
     {/if}
     <button class="plain muted" onclick={() => (guide = !guide)}><CircleHelp size={16} />How to play</button>
   </div>
-  <div class="shopBrief">
-    <div class="row wrap">
-      <b>
-        {venue.name}{app.updating ? ' · ' + app.offer!.title : app.accepted ? ' · v' + policy.revision : ''}
-      </b>
-      {#if app.updating}
-        <span class="cash">v{policy.revision} · +{money(app.offer!.bonus)} on delivery</span>
-        {#if !studio.active}
-          <button
-            class="link"
-            onclick={() => {
-              game.entry = 'practice'
-              game.send({ type: 'updateJob', shop })
-            }}
-          >
-            Save & return to v{app.policy.revision}
-          </button>
+  {#if dock}
+    <div class="shopBrief dockBrief">
+      <b>North Dock Logistics ·</b>
+      {dock.terms} <strong>{dock.goal}</strong>
+    </div>
+  {:else}
+    <div class="shopBrief">
+      <div class="row wrap">
+        <b>
+          {venue.name}{app.updating ? ' · ' + app.offer!.title : app.accepted ? ' · v' + policy.revision : ''}
+        </b>
+        {#if app.updating}
+          <span class="cash">v{policy.revision} · +{money(app.offer!.bonus)} on delivery</span>
+          {#if !studio.active}
+            <button
+              class="link"
+              onclick={() => {
+                game.entry = 'practice'
+                game.send({ type: 'updateJob', shop })
+              }}
+            >
+              Save & return to v{app.policy.revision}
+            </button>
+          {/if}
+        {:else if policy.revision === 1 && !app.accepted}
+          <span class="muted">{venue.owner} · “{venue.note}”</span>
         {/if}
-      {:else if policy.revision === 1}
-        <span class="muted">{venue.owner} · “{venue.note}”</span>
+      </div>
+      {#if app.updating && app.policy.rate && app.policy.rate !== policy.rate}
+        <small>Remove the old rule · {rateTerms(app.policy)}</small>
+      {:else if app.updating && app.policy.limit && !policy.limit}
+        <small>Remove the {app.policy.limit} unit limit.</small>
+      {/if}
+      {#if policy.revision > 1}
+        <div><b>{app.updating ? 'New terms' : 'Current terms'}</b> · {terms(policy)}</div>
+        <small>
+          {policy.rate === 'restock'
+            ? venue.terms.replace(' and refund the exact original payment', '')
+            : venue.terms}
+        </small>
+      {:else}<div>{venue.terms}</div>{/if}
+      {#if app.offer && !app.updating && !studio.active}
+        <button
+          class="link"
+          onclick={() => {
+            game.entry = 'practice'
+            game.send({ type: 'updateJob', shop })
+          }}
+        >
+          {app.otherDraft ? 'Resume update' : 'Update requested'} · {app.offer.title} · +{money(
+            app.offer.bonus,
+          )}
+          <ChevronRight size={14} />
+        </button>
       {/if}
     </div>
-    {#if app.updating && app.policy.rate && app.policy.rate !== policy.rate}
-      <small>Remove the old rule · {rateTerms(app.policy)}</small>
-    {:else if app.updating && app.policy.limit && !policy.limit}
-      <small>Remove the {app.policy.limit} unit limit.</small>
-    {/if}
-    {#if policy.revision > 1}
-      <div><b>{app.updating ? 'New terms' : 'Current terms'}</b> · {terms(policy)}</div>
-      <small>
-        {policy.rate === 'restock'
-          ? venue.terms.replace(' and refund the exact original payment', '')
-          : venue.terms}
-      </small>
-    {:else}<div>{venue.terms}</div>{/if}
-    {#if app.offer && !app.updating && !studio.active}
-      <button
-        class="link"
-        onclick={() => {
-          game.entry = 'practice'
-          game.send({ type: 'updateJob', shop })
-        }}
-      >
-        {app.otherDraft ? 'Resume update' : 'Update requested'} · {app.offer.title} · +{money(
-          app.offer.bonus,
-        )}
-        <ChevronRight size={14} />
-      </button>
-    {/if}
-  </div>
+  {/if}
   {#if guide}
     <section class="pad helpSheet">
       <button class="plain" aria-label="Close guide" onclick={() => (guide = false)}><X /></button>
-      <h3>Build, practice and get paid</h3>
-      <p>
-        Each request starts at the gold event. Change a value on a block, drag it by the grip, or tap the grip
-        and a gap. Tap the plus on any block to insert above it, then choose a block. Use Undo to experiment.
-      </p>
-      {#if isService(shop)}
+      {#if dock}
+        <h3>Sorting at North Dock</h3>
+        <p>Nico · “{dock.brief}”</p>
         <p>
-          Switch between the quote and inbox scripts above your blocks. Conditions use 1 for yes and 0 for no.
-          <b>valid</b> means a complete request with an email. <b>staff</b> means signed in.
+          Each box runs the scan script. Use <b>Send</b> to direct it to a bay or hold and retry. The first Send
+          ends the script. The return belt brings rejected loads back for another scan. Clear a jam to return the
+          blocked box to the line.
+        </p>
+        <p>
+          <b>queueA</b> counts boxes already on A. <b>openA</b> is 1 if A has room and is running. The same
+          applies to B and C. <b>attempts</b> counts earlier scans of this box. <b>clock</b> is the current
+          minute. <b>timeLeft</b> counts minutes until the deadline. <b>waiting</b> counts other parcels
+          waiting upstream. <b>weight</b> is in kg.
+        </p>
+        <p>
+          Use Calculate → New variable for a counter that persists between scans. Memory also persists. Total
+          starts at zero each time. The optional timer shares your counters. Tap a package or use Next scan to
+          inspect real decisions. Library saves reusable stacks.
+        </p>
+        <p>
+          Practice is free. Compare programs on the same manifest, then take a paid run to certify a release.
+          A rental lasts one run. Publishing starts a separate nightly agreement. You can keep experimenting
+          while it operates.
         </p>
       {:else}
+        <h3>Build, practice and get paid</h3>
         <p>
-          Each order has a quantity and a unit price. Total starts at 0. Stock and memory carry over. On
-          returns, paid holds the original payment.
+          Each request starts at the gold event. Change a value on a block, drag it by the grip, or tap the
+          grip and a gap. Tap the plus on any block to insert above it, then choose a block. Use Undo to
+          experiment.
+        </p>
+        {#if isService(shop)}
+          <p>
+            Switch between the quote and inbox scripts above your blocks. Conditions use 1 for yes and 0 for
+            no.
+            <b>valid</b> means a complete request with an email. <b>staff</b> means signed in.
+          </p>
+        {:else}
+          <p>
+            Each order has a quantity and a unit price. Total starts at 0. Stock and memory carry over. On
+            returns, paid holds the original payment.
+          </p>
+        {/if}
+        <p>
+          A reply ends the script. Practice is free. A paid shift sends six groups through your code. Each
+          mistake costs income. Pick any request to replay it. Fix the draft and publish changes for the
+          remaining groups.
+        </p>
+        <p>
+          Four stars deliver the app. First delivery, a first rush and support shifts earn fees. Retests use
+          time and pay nothing. A cloud rental lasts one shift. Use Hosting for a separate, ongoing plan.
+          Every third midnight brings double traffic to running apps. Busy clients can request updates in
+          Jobs, even when they handle hosting.
         </p>
       {/if}
-      <p>
-        A reply ends the script. Practice is free. A paid shift sends six groups through your code. Each
-        mistake costs income. Pick any request to replay it. Fix the draft and publish changes for the
-        remaining groups.
-      </p>
-      <p>
-        Four stars deliver the app. Both regular and rush shifts pay when they end. A cloud rental lasts one
-        shift. Use Hosting for a separate, ongoing plan. Every third midnight brings double traffic to running
-        apps. Busy clients can request updates in Jobs, even when they handle hosting.
-      </p>
     </section>
+  {/if}
+  {#if dock}
+    <div class="warehouseTabs">
+      <button class:chosen={editor.pane === 'line'} onclick={() => (editor.pane = 'line')}>Live view</button>
+      <button class:chosen={editor.pane === 'program'} onclick={() => (editor.pane = 'program')}>
+        Program
+      </button>
+    </div>
   {/if}
   <div class="studioGrid">
     <section class="paletteBox">
@@ -226,7 +282,7 @@
           <button
             class={'piece op-' + op}
             draggable="true"
-            title={notes[op]}
+            title={dock && op === 'math' ? 'Set memory or create a named variable.' : notes[op]}
             onmouseenter={() => (help = op)}
             onfocus={() => (help = op)}
             ondragstart={(e) => editor.drag(e, op)}
@@ -286,7 +342,7 @@
               }}
             >
               <span>{i + 1}</span>
-              <b>{eventName(shop, key)}</b>
+              <b>{dock && key === 'return' ? 'Timer · optional' : eventName(shop, key)}</b>
               <small class:gold={!count}>
                 {count ? count + (count === 1 ? ' block' : ' blocks') : 'Empty'}
               </small>
@@ -322,7 +378,9 @@
                         ? block.decision
                         : 'mode' in block
                           ? block.mode
-                          : block.value}
+                          : block.op === 'route'
+                            ? block.route
+                            : block.value}
               </option>
             {/each}
           </select>
@@ -375,7 +433,7 @@
           {/if}
           <h3>Whole projects</h3>
           <small>Replaces both events. Undo restores your changes.</small>
-          {#each shops.filter((k) => isService(k) === isService(shop)) as k}
+          {#each shops.filter((k) => isService(k) === isService(shop) && isWarehouse(k) === !!dock) as k}
             {@const version = studio.apps[k].accepted}
             {#if version}<button class="full" onclick={() => replace(version)}>
                 {venues[k].title} · last release <ChevronRight size={15} />
@@ -399,6 +457,15 @@
           <div class="hat">
             <Zap size={16} fill="currentColor" /> When
             {eventName(shop, editor.current)}
+            {#if dock && editor.current === 'return'}
+              every <select
+                aria-label="Timer interval"
+                value={editor.draft.interval ?? 10}
+                onchange={(e) => editor.write({ ...editor.draft, interval: Number(e.currentTarget.value) })}
+              >
+                {#each [1, 2, 5, 10, 15, 20, 30, 60] as n}<option value={n}>{n} min</option>{/each}
+              </select>
+            {/if}
           </div>
           {#if editor.current === 'order' && base && reuse && !app.shifts && JSON.stringify(app.draft) === JSON.stringify(newStudio().apps[shop].draft)}
             <div class="reuse">
@@ -430,9 +497,12 @@
           {/if}
           <button
             class="link jumpPane"
-            onclick={() => document.querySelector('.register')?.scrollIntoView({ block: 'start' })}
+            onclick={() =>
+              dock
+                ? (editor.pane = 'line')
+                : document.querySelector('.register')?.scrollIntoView({ block: 'start' })}
           >
-            {studio.active ? 'See live shift' : 'Try your code'} ↓
+            {dock ? 'Back to line' : studio.active ? 'See live shift' : 'Try your code'}
           </button>
           {#if !editor.trace.length}
             <span class="grow"></span>
@@ -441,6 +511,6 @@
         {/if}
       </div>
     </section>
-    <Register {editor} {shop} />
+    {#if isWarehouse(shop)}<Warehouse {editor} {shop} />{:else}<Register {editor} {shop} />{/if}
   </div>
 </div>

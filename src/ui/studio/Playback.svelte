@@ -46,7 +46,9 @@
         class:chosen={editor.playing}
         disabled={editor.trace.length === 1}
         onclick={() => {
-          if (last) editor.frame = 0
+          // The first bakery example opens at the faulty charge for inspection.
+          if (last || (!editor.playing && game.world.intro && editor.shop === 'C01' && current.id === 3))
+            editor.frame = 0
           editor.playing = !editor.playing
         }}
       >
@@ -70,10 +72,11 @@
     <div class="row wrap mono">
       <span class="accent">{current.text}</span>
       <div class="grow"></div>
-      {#if !isService(editor.shop)}
+      {#if !isService(editor.shop) && !editor.warehouse}
         <span class:cash={previous && previous.stock !== current.stock}>Stock {current.stock}</span>
         <span class:cash={previous && previous.payment !== current.payment}>Paid ${current.payment}</span>
       {/if}
+      {#each Object.entries(current.vars ?? {}) as [key, value]}<span>{key} {value}</span>{/each}
       <span class:cash={previous && previous.total !== current.total}>Total {current.total}</span>
       <span class:cash={previous && previous.memory !== current.memory}>Mem {current.memory}</span>
     </div>

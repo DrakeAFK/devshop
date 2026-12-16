@@ -1,3 +1,5 @@
+import { warehouseStarter, warehouseVenues, warehouses, isWarehouse } from './warehouseCatalog'
+import { shiftTerms, extraDemand, type ShiftKind } from './community'
 import {
   maintenanceCredits,
   initialAudience,
@@ -27,11 +29,13 @@ import { copy } from './runtime'
 import { usage, slotFree } from './systems'
 
 export const checkoutShops = ['C01', 'C04', 'C05'] as const
-export const shops = ['C01', 'theater', 'C04', 'C05', 'inbox'] as const
+export const regularShops = ['C01', 'theater', 'C04', 'C05', 'inbox'] as const
+export const shops = [...regularShops, ...warehouses] as const
 export type Shop = (typeof shops)[number]
 export type Rig = Device | 'cloud'
 export const venues = {
   ...software,
+  ...warehouseVenues,
   theater: {
     title: 'Ticket booth',
     name: 'Riverside Theater',
@@ -56,7 +60,7 @@ export const venues = {
     premium: 6,
     waves: [2, 3, 1, 2, 3, 2],
     fee: 9500,
-    note: 'Our old checkout works for one box. Families order several, and by lunch we’re promising cakes we don’t have.',
+    note: 'When I sell two boxes I still get paid for one. Can you fix the till?',
     terms: '$4 per box. Fill the entire order or tell them it’s sold out. Never charge for a declined order.',
   },
   C04: {
@@ -107,6 +111,7 @@ export interface Receipt {
 }
 export interface Batch {
   policy: Policy
+  kind?: ShiftKind
   update?: boolean
   waves?: number[]
   shop: Shop
@@ -126,6 +131,7 @@ export interface Batch {
 }
 export interface Review {
   policy: Policy
+  kind?: ShiftKind
   update?: boolean
   bonus?: number
   changeTitle?: string
@@ -219,7 +225,13 @@ export function newStudio(): Studio {
         s,
         {
           ...app(),
-          draft: isService(s) ? seedProgram() : s === 'C01' ? starter() : { order: [], return: [] },
+          draft: isWarehouse(s)
+            ? warehouseStarter(s)
+            : isService(s)
+              ? seedProgram()
+              : s === 'C01'
+                ? starter()
+                : { order: [], return: [] },
         },
       ]),
     ) as Record<Shop, StudioApp>,
@@ -229,15 +241,14 @@ export function newStudio(): Studio {
   }
 }
 export const gates: Partial<Record<Shop, Shop[]>> = {
-  C04: ['C01'],
-  C05: ['C04'],
-  inbox: ['C04'],
+  C05: ['C04', 'theater'],
 }
 export function unlocked(w: World, s: Shop) {
   return !gates[s] || w.studio.apps[s].best >= 4 || gates[s]!.some((k) => w.studio.apps[k].best >= 4)
 }
 export function recommended(w: World, from?: Shop): Shop | undefined {
-  const available = shops.filter((s) => unlocked(w, s) && w.studio.apps[s].best < 4)
+  const available = regularShops.filter((s) => unlocked(w, s) && w.studio.apps[s].best < 4)
+  if (from === 'C01' && available.includes('C04')) return 'C04'
   return available.find((s) => from && gates[s]?.includes(from)) ?? available[0]
 }
 export const helpNeeded = (w: World) =>
@@ -257,7 +268,7 @@ export function forecast(s: Shop, busy: boolean, revision = 1) {
   }
 }
 export function hosting(w: World, rig: Rig, peak: number) {
-  if (rig === 'cloud') return { lanes: peak, cost: peak * (w.skills.Web >= 40 ? 800 : 900) }
+  if (rig === 'cloud') return { lanes: peak, cost: peak * (w.skills.Web >= 40 ? 400 : 500) }
   const u = usage(w, rig)
   const lanes = Math.min(peak, u.maxRam - u.ram, (u.maxSlots - u.slots) * 3)
   return { lanes: Math.max(0, lanes), cost: 0 }
@@ -277,6 +288,8 @@ export function studioCommand(w: World, c: StudioCommand) {
   const app = apps[c.shop]
   if (!shops.includes(c.shop) || !unlocked(w, c.shop))
     return 'Complete a prerequisite on the job board first.'
+  if (isWarehouse(c.shop) && c.type !== 'script' && c.type !== 'storeBlocks' && c.type !== 'forgetBlocks')
+    return 'Open the warehouse floor to manage this contract.'
   if (c.type === 'maintenance') {
     const event = w.studio.spotlight
     if (
@@ -313,7 +326,7 @@ export function studioCommand(w: World, c: StudioCommand) {
     return ''
   }
   if (c.type === 'updateJob') {
-    if (active || !updateReady(w, c.shop)) return 'This update is unavailable.'
+    if (active || w.freight.active || !updateReady(w, c.shop)) return 'This update is unavailable.'
     const draft = app.draft
     app.draft = app.otherDraft ?? copy(app.accepted!)
     app.otherDraft = draft
@@ -355,7 +368,7 @@ export function studioCommand(w: World, c: StudioCommand) {
     if (!validProgram(c.program)) return 'Use up to 64 blocks and 5 levels of nesting.'
     w.studio.lastOpened = c.shop
     app.draft = copy(c.program)
-    if (active?.shop === c.shop) w.speed = 0
+    if (active?.shop === c.shop || w.freight.active?.shop === c.shop) w.speed = 0
     return ''
   }
   if (c.type === 'patchShift') {
@@ -365,7 +378,7 @@ export function studioCommand(w: World, c: StudioCommand) {
     w.speed = 16
     return ''
   }
-  if (active) return 'Finish the current shift first.'
+  if (active || w.freight.active) return 'Finish the current shift first.'
   if (!app.draft.order.length) return 'Add blocks to the first event before starting a shift.'
   if (eventName(c.shop, 'return') && !app.draft.return.length)
     return 'Add blocks to the second script before starting a shift.'
@@ -379,6 +392,7 @@ export function studioCommand(w: World, c: StudioCommand) {
   if (!lanes) return 'No free CPU or memory. Use another machine or rent capacity.'
   if (cost && cost > w.cash) return 'You need ' + money(cost) + ' for the cloud reservation.'
   w.studio.lastOpened = c.shop
+  const terms = shiftTerms(w, c.shop, c.busy)
   w.studio.active = {
     shop: c.shop,
     edition: Number(c.busy),
@@ -387,7 +401,8 @@ export function studioCommand(w: World, c: StudioCommand) {
     rig: c.rig,
     lanes,
     cost,
-    fee: plan.fee,
+    kind: terms.kind,
+    fee: terms.fee,
     agent: c.agent,
     version: copy(app.draft),
     wave: 0,
@@ -464,12 +479,16 @@ export function serve(s: Shop, program: Program, before: Counter, input: Ticket,
   if (isService(s)) {
     if (!input.request) throw Error('Missing request data')
     const issue = capacity ? checkService(input, before, run) : 'Server full. This request timed out.'
-    const after = issue ? { ...before } : { stock: run.stock, memory: run.memory, rows: run.rows }
+    const after = issue
+      ? { ...before }
+      : { stock: run.stock, memory: run.memory, rows: run.rows, ...(run.vars ? { vars: run.vars } : {}) }
     return { run, issue, after, detail: issue || serviceResult(input, run) }
   }
   const issue = capacity ? problem(s, input, before, run) : 'All checkout lanes were busy. I left the queue.'
   const detail = issue || replies[run.decision!] + (run.payment ? ' · ' + money(run.payment * 100) : '')
-  const after: Counter = issue ? { ...before } : { stock: run.stock, memory: run.memory }
+  const after: Counter = issue
+    ? { ...before }
+    : { stock: run.stock, memory: run.memory, ...(run.vars ? { vars: run.vars } : {}) }
   if (!issue && input.policy?.rate === 'loyalty') {
     after.sales = (before.sales ?? 0) + Number(run.decision === 'accept')
   }
@@ -531,7 +550,9 @@ export function estimate(w: World, shop: Shop, busy: boolean, rig: Rig, agent: A
         overflow.reduce((sum, n) => sum + Math.min(n, rescueLimit(w, agent)), 0),
       )
     : 0
-  const { stars, income } = rating(plan.fee, served, assisted, plan.total)
+  const rated = rating(shiftTerms(w, shop, busy).fee, served, assisted, plan.total)
+  const { stars } = rated,
+    income = stars >= 4 ? rated.income : 0
   return { served, assisted, missed: plan.total - served - assisted, stars, net: income - cost }
 }
 export function reviewFor(b: Batch, at: number, reward = 0): Review {
@@ -546,7 +567,7 @@ export function reviewFor(b: Batch, at: number, reward = 0): Review {
   )
   const stars = blocker < 0 ? rated.stars : Math.min(3, rated.stars)
   const bonus = b.update && stars >= 4 ? reward : 0
-  const income = rated.income + bonus
+  const income = stars < 4 ? 0 : rated.income + bonus
   const missed = b.records.find((r) => r.status === 'missed')
   const comment =
     blocker >= 0
@@ -566,6 +587,7 @@ export function reviewFor(b: Batch, at: number, reward = 0): Review {
                   : 'Every bulk receipt balanced. Even the refunds were exact.'
   return {
     shop: b.shop,
+    kind: b.kind,
     edition: b.edition,
     policy: b.policy,
     update: !!b.update,
@@ -581,7 +603,7 @@ export function reviewFor(b: Batch, at: number, reward = 0): Review {
     ...(blocker >= 0 ? { blocker } : {}),
   }
 }
-function serveGroup(w: World, b: Batch, seed: number, at: number) {
+export function serveGroup(w: World, b: Batch, seed: number, at: number) {
   const waves = b.waves ?? forecast(b.shop, !!b.edition, b.policy.revision).waves
   let cover = b.agent ? rescueLimit(w, b.agent) : 0
   for (let i = 0; i < waves[b.wave]; i++) {
@@ -678,7 +700,7 @@ export function traffic(w: World, shop: Shop, date: number, revision: number) {
   const plan = forecast(shop, date % 3 === 0, revision)
   const special = w.studio.spotlight
   const event = special?.shop === shop && special.due === date ? special : undefined
-  const extra = shop === 'inbox' ? w.studio.audience.shops - 1 : 0
+  const extra = shop === 'inbox' ? w.studio.audience.shops - 1 : extraDemand(w, shop)
   const multiplier = event && !event.maintenance ? 3 : 1
   const waves = plan.waves.map((n) => (n + extra) * multiplier)
   const peak = Math.max(...waves)
@@ -691,7 +713,7 @@ export function licenseLanes(w: World, shop: Shop, host: LicenseHost) {
   const u = usage(w, host, shop)
   const demand = Math.max(
     forecast(shop, true, w.studio.apps[shop].policy.revision).peak +
-      (shop === 'inbox' ? w.studio.audience.shops - 1 : 0),
+      (shop === 'inbox' ? w.studio.audience.shops - 1 : extraDemand(w, shop)),
     traffic(w, shop, day(w.minute) + 1, w.studio.apps[shop].policy.revision).peak,
   )
   const previous = w.studio.apps[shop].license
@@ -706,7 +728,8 @@ function payout(w: World, shop: Shop, host: LicenseHost, date: number, revision:
   const price = w.studio.apps.inbox.price ?? 400
   const audience =
     shop === 'inbox' ? renewShops(w.studio.audience, date, price, quality, revision > 1) : undefined
-  const gross = audience ? audience.paid * (price - (host === 'client' ? 100 : 0)) : correct * royalty(host)
+  const rate = host !== 'client' && quality < 0.8 ? 60 : royalty(host)
+  const gross = audience ? audience.paid * (price - (host === 'client' ? 100 : 0)) : correct * rate
   // Cloud includes enough capacity for every group. An inbox shares infrastructure across its subscribers.
   const cost = host === 'cloud' ? (shop === 'inbox' ? peak * 25 : peak * 250) : 0
   return { gross, cost, bonus, audience, net: gross + bonus - cost }

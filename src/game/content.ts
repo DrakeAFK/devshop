@@ -31,27 +31,27 @@ export const agents = {
     name: 'Implementer',
     credits: 40,
     slots: 2,
-    cost: 200,
+    cost: 1200,
   },
   review: {
     name: 'Reviewer',
     credits: 20,
     slots: 1,
-    cost: 100,
+    cost: 700,
   },
 } satisfies Record<Agent, object>
 export const devices: Record<Device, { name: string; cost: number; ram: number; slots: number }> = {
   notebook: { name: 'Used notebook', cost: 0, ram: 4, slots: 2 },
-  desktop: { name: 'Refurbished desktop', cost: 24000, ram: 16, slots: 4 },
-  workstation: { name: 'Pro workstation', cost: 65000, ram: 32, slots: 8 },
-  server: { name: 'Mini home server', cost: 32000, ram: 24, slots: 6 },
-  rack: { name: 'Server rack', cost: 125000, ram: 64, slots: 16 },
+  desktop: { name: 'Refurbished desktop', cost: 48000, ram: 16, slots: 4 },
+  workstation: { name: 'Pro workstation', cost: 125000, ram: 32, slots: 8 },
+  server: { name: 'Mini home server', cost: 72000, ram: 24, slots: 6 },
+  rack: { name: 'Server rack', cost: 350000, ram: 64, slots: 16 },
 }
-export const equipment = { ...devices, ram: { name: 'Notebook RAM · +4 GB', cost: 4000 } }
+export const equipment = { ...devices, ram: { name: 'Notebook RAM · +4 GB', cost: 14000 } }
 export const sale = (item: Item) => equipment[item].cost / 2
 export const skills: Record<Skill, string> = {
-  Web: 'Rent cloud capacity for $8 per slot instead of $9.',
-  Data: 'See code problems first in the shift history.',
+  Web: 'Rent cloud capacity for $4 per slot instead of $5.',
+  Data: 'Test a full regular shift for free. See code problems first in the shift history.',
   Operations: 'Waive power for the first device hosting your Studio apps.',
   Orchestration: 'All agents rescue requests for one credit each.',
   Business: 'Earn $45 for emergency repairs.',

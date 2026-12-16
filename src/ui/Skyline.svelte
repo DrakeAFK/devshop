@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Weather from './Weather.svelte'
   let { hour }: { hour: number } = $props()
   const night = $derived(hour < 6 || hour >= 19)
   const dusk = $derived(hour >= 16 && !night)
@@ -102,6 +103,7 @@
 </g>
 <rect x="55" y="70" width="340" height="10" fill="url(#rail)" />
 <path fill="#182136" d="M50 81h350v19H50zM113 76h6v10h-6zM316 76h6v10h-6z" />
+<Weather x={58} y={0} width={327} height={88} />
 <!-- Window returns and reflected light -->
 <path fill="#0e1525" d="M94 0h6v91h-6zM183 0h6v91h-6zM251 0h5v91h-5zM329 0h6v91h-6zM59 87h324v5H59z" />
 <path fill="#637484" d="M99 0h1v85h-1zM188 0h1v84h-1zM251 0h1v82h-1zM329 0h1v84h-1zM65 84h307v1H65z" />

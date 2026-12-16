@@ -299,7 +299,9 @@ export function nextSpotlight(w: World): Spotlight | undefined {
   const title = maintenance
     ? 'Network maintenance'
     : ['Local radio feature', 'Street festival', 'Weekend promotion', 'New branch opening'][index % 4]
-  return { shop, title, due, maintenance, bonus: (40 + 10 * (index % 5)) * 100 }
+  // An event at the bakery should help fund the next machine without paying for it outright.
+  const base = shop === 'C01' ? 1200 : shop === 'C04' ? 2000 : 3000
+  return { shop, title, due, maintenance, bonus: (base * (4 + (index % 5))) / 4 }
 }
 
 export interface Audience {
@@ -335,7 +337,7 @@ export function renewShops(
       ? 'Too many missed requests. No one renewed.'
       : quality < 0.95
         ? 'Below 95% success, shops only pay $2.'
-        : 'The competing offer won on price.'
+        : 'Westbridge Systems won on price.'
     : quality < 0.95
       ? 'Existing shops renewed. Reach 95% to win referrals.'
       : shops === 12

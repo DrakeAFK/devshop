@@ -1,3 +1,4 @@
+import { isWarehouse } from './game/warehouseCatalog'
 import { workingPolicy } from './game/expansion'
 import type { Shop } from './game/studio'
 import type { Command } from './game/types'
@@ -17,23 +18,28 @@ class Session {
   toast = $state('')
   error = $state(false)
   loaded = $state(false)
+  private saveBlocked = false
   private timer?: number
   private count = 0
   async init() {
     try {
       const prior = await load()
       if (prior) this.world = prior
+      else this.view = 'Studio'
       this.shop =
+        this.world.freight.active?.shop ??
         this.world.studio.active?.shop ??
         this.world.studio.lastOpened ??
         this.world.studio.reviews[0]?.shop ??
         'C01'
       this.status = 'Saved'
     } catch {
+      this.saveBlocked = true
       this.status = 'Save error'
       this.tell('Local save unavailable or corrupt. You can still export JSON.', true)
     }
-    if (location.hash === '#studio') this.open(this.shop)
+    if (location.hash === '#studio' || this.world.freight.active || this.world.studio.active)
+      this.open(this.shop)
     this.loaded = true
   }
   tell(message: string, error = false) {
@@ -44,6 +50,7 @@ class Session {
     this.timer = window.setTimeout(() => (this.toast = ''), error ? 5500 : 3400)
   }
   async save() {
+    if (this.saveBlocked) return
     const n = ++this.count
     this.status = 'Saving'
     try {
@@ -60,14 +67,15 @@ class Session {
     return outcome
   }
   open = (shop: Shop, entry?: 'practice' | 'shift' | 'income' | 'report' | 'rush') => {
-    const active = this.world.studio.active
+    const active = this.world.freight.active ?? this.world.studio.active
     this.shop = active?.shop ?? shop
     const app = this.world.studio.apps[this.shop]
     this.entry = active
       ? 'shift'
       : (entry ??
-        (app.report &&
-        app.report.policy.revision === workingPolicy(app).revision &&
+        ((isWarehouse(this.shop)
+          ? this.world.freight.sites[this.shop].result
+          : app.report && app.report.policy.revision === workingPolicy(app).revision) &&
         JSON.stringify(app.draft) === JSON.stringify(app.version)
           ? 'report'
           : 'practice'))
@@ -95,9 +103,16 @@ class Session {
         )
       )
         return
+      this.saveBlocked = false
       this.world = w
-      this.shop = w.studio.active?.shop ?? w.studio.lastOpened ?? w.studio.reviews[0]?.shop ?? 'C01'
-      this.go('Workspace')
+      this.shop =
+        w.freight.active?.shop ??
+        w.studio.active?.shop ??
+        w.studio.lastOpened ??
+        w.studio.reviews[0]?.shop ??
+        'C01'
+      if (!text || w.freight.active || w.studio.active) this.open(this.shop)
+      else this.go('Workspace')
       void this.save()
     } catch {
       this.tell('Cannot read this save. Your current game is unchanged.', true)

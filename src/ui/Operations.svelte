@@ -4,7 +4,7 @@
   import { ArrowRight } from '@lucide/svelte'
   import {
     venues,
-    shops,
+    regularShops,
     royaltyTarget,
     nextMarketDay,
     projection,
@@ -14,6 +14,9 @@
     type Shop,
   } from '../game/studio'
   import type { Agent } from '../game/types'
+  import { warehouses, liveIncome } from '../game/warehouseCareer'
+  import WarehouseOps from './WarehouseOps.svelte'
+  import { shiftLabels } from '../game/community'
   import License from './studio/License.svelte'
   import ReturnJob from './ReturnJob.svelte'
   import Spotlight from './Spotlight.svelte'
@@ -24,8 +27,8 @@
   import Badge from './Badge.svelte'
   let w = $derived(game.world)
 
-  let deployments = $derived(shops.filter((s) => w.studio.apps[s].license))
-  let contracts = $derived(shops.filter((s) => w.studio.apps[s].accepted))
+  let deployments = $derived(regularShops.filter((s) => w.studio.apps[s].license))
+  let contracts = $derived(regularShops.filter((s) => w.studio.apps[s].accepted))
   let open = $state<Shop>()
   let completed = $state(false)
   async function focusPlan(shop: Shop, keep = false) {
@@ -35,12 +38,14 @@
     document.getElementById('plan-' + shop)?.scrollIntoView({ block: 'start' })
   }
 
+  let active = $derived(w.studio.active || w.freight.active)
+  let hasContracts = $derived(contracts.length || warehouses.some((s) => w.studio.apps[s].accepted))
   let rush = $derived(day(w.minute) % 3 === 2)
   let ceiling = $derived(
     deployments.reduce((sum, s) => {
       const l = w.studio.apps[s].license!
       return sum + projection(w, s, l.host, l.lanes, day(w.minute) + 1, l.policy.revision).net
-    }, 0),
+    }, 0) + warehouses.reduce((sum, s) => sum + liveIncome(w, s), 0),
   )
 </script>
 
@@ -59,17 +64,17 @@
       <h2>Daily income</h2>
       <b class="cash">Up to {money(ceiling)} at midnight</b>
     </div>
-    {#if w.studio.active}
+    {#if active}
       <button class="primary" onclick={() => game.go('Studio')}>
-        Resume paid shift <ArrowRight size={15} />
+        Resume shift <ArrowRight size={15} />
       </button>
     {/if}
     <p>
-      {contracts.length
+      {hasContracts
         ? 'Only active plans pay at midnight. Forecasts include cloud fees. Device power is shared and billed separately.'
         : 'Deliver an app with 4★, then choose a hosting plan.'}
-      Market day {rush ? 'starts tonight' : 'is Day ' + nextMarketDay(w.minute)}. Traffic doubles every third
-      day.
+      Market day {rush ? 'starts tonight' : 'is Day ' + nextMarketDay(w.minute)}. Shop traffic doubles every
+      third day.
     </p>
     <small>
       Last payout {money(w.studio.lastDay)} · Best day {money(w.studio.bestDay)} / {money(royaltyTarget)} · {w
@@ -78,7 +83,7 @@
         : 'Reach the target for +2 reputation and 40 Business XP.'}
     </small>
     {#if w.studio.lastEvent}<p class="gold">{w.studio.lastEvent}</p>{/if}
-    {#if contracts.length && !w.studio.active}
+    {#if hasContracts && !active}
       <div class="row wrap line">
         <button
           onclick={() => {
@@ -92,6 +97,7 @@
       </div>
     {/if}
   </section>
+  <WarehouseOps />
   {#each ['Choose hosting', 'Managed by you', 'Client hosted'] as group}
     {@const list = contracts.filter((s) => {
       const live = w.studio.apps[s].license
@@ -174,19 +180,27 @@
   {/if}
   {#if w.studio.reviews.length}
     <section class="pad">
-      <h2>Recent paid shifts</h2>
+      <h2>Recent client shifts</h2>
       {#each w.studio.reviews.slice(0, 12) as r}
         <div class="line row wrap deployment">
           <span class="grow">
-            <b>{venues[r.shop].title} v{r.policy.revision} · {r.changeTitle ?? shiftName(r)} · {r.stars}★</b>
+            <b>
+              {venues[r.shop].title} v{r.policy.revision} · {r.changeTitle ??
+                (r.kind ? shiftLabels[r.kind] : shiftName(r))} · {r.stars}★
+            </b>
             <small>
-              {stamp(r.at)} · {money(r.income)} paid {r.cost ? '− ' + money(r.cost) + ' one-time rental' : ''}
+              {stamp(r.at)} · {r.income
+                ? money(r.income) + ' paid'
+                : r.kind === 'retry'
+                  ? 'No fee'
+                  : 'Below 4★ · no delivery'}
+              {r.cost ? '− ' + money(r.cost) + ' one-time rental' : ''}
             </small>
           </span>
           <span class="cash">{money(r.income - r.cost)} net</span>
           {#if w.studio.apps[r.shop].report?.at === r.at}<button
               class="link"
-              disabled={!!w.studio.active}
+              disabled={!!active}
               onclick={() => game.open(r.shop, 'report')}
             >
               Results <ArrowRight size={14} />

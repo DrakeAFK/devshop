@@ -2,6 +2,8 @@
   import { game } from '../session.svelte'
   import { usage } from '../game/systems'
   import { shops } from '../game/studio'
+  import { isWarehouse } from '../game/warehouseCatalog'
+  import { day } from '../game/content'
   import Skyline from './Skyline.svelte'
 
   const w = $derived(game.world)
@@ -9,7 +11,14 @@
   const server = $derived(w.owned.includes('server'))
   const pro = $derived(w.dev === 'workstation')
   const desktop = $derived(w.dev !== 'notebook')
-  const installs = $derived(shops.filter((s) => w.studio.apps[s].license))
+  const installs = $derived(
+    shops.flatMap((s) => {
+      const plan = isWarehouse(s) ? w.freight.sites[s].live : w.studio.apps[s].license
+      return plan ? [plan.host] : []
+    }),
+  )
+  const bakery = $derived(w.studio.apps.C01)
+  const firstDay = $derived(bakery.deliveredAt !== undefined && day(bakery.deliveredAt) === day(w.minute))
   const upgrades = $derived(shops.filter((s) => w.studio.apps[s].policy.revision > 1))
   const syntax = ['#ffad6e', '#9ecaff', '#69ead0', '#bac6ec', '#e586b9']
 </script>
@@ -136,7 +145,29 @@
   <path fill="#b57247" d="M80 98h5v9h-5z" />
   <path fill="#3c3234" d="M86 92h26v23H89z" />
   <path fill="#f9ba66" d="M83 89h31v2H83zM86 92h4v19h-2zM97 98h5v7h-5zM105 98h2v7h-2z" />
-  <path fill="#ffe9ba" opacity=".5" d="M96 86v-5h-2v-6h2v-5h2v6h-2v4h2v6zM104 86v-8h2v-4h2v5h-2v7z" />
+  <path
+    class="steam"
+    fill="#ffe9ba"
+    opacity=".5"
+    d="M96 86v-5h-2v-6h2v-5h2v6h-2v4h2v6zM104 86v-8h2v-4h2v5h-2v7z"
+  />
+  {#if bakery.accepted}
+    <!-- Mara's box on delivery day and her bakery sticker on the mug. -->
+    <g>
+      <title>Maple Street Bakery</title>
+      <path fill="#d16947" d="M91 100h18v11H91z" />
+      <path fill="#ffce88" d="M93 102h14v7H93z" />
+      <path fill="#793927" d="M95 108v-5h2v1h2v1h1v-1h2v-1h2v5h-2v-2h-1v1h-3v-1h-1v2z" />
+      {#if firstDay && bakery.policy.revision === 1}
+        <path fill="#130f20" d="M77 126h42l14 8H89z" />
+        <path fill="#b95938" d="M80 114h29v15H90z" />
+        <path fill="#eb9a54" d="M90 116h26v13H90z" />
+        <path fill="#ffe0ac" d="M79 111h26l12 6v3H89l-10-6z" />
+        <path fill="#e58446" d="M89 111h4l12 6h-5z" />
+        <path fill="#fff4ce" d="M100 117h5v12h-5z" />
+      {/if}
+    </g>
+  {/if}
   <path fill="#10151f" d="M0 127h45l22 14H0zM5 109h17l8 6H0z" />
   <path fill="#2a5256" d="M0 126h44l19 12H0z" />
   <path fill="#b69d6b" d="M2 128h9v1H2zM35 128h7v2h-7zM8 134h5v2H8zM34 135h12v1H34z" />
@@ -174,13 +205,13 @@
     <path fill="#65758b" d="M24 30h19v1H24zM24 34h32v1H24zM24 38h11v1H24zM38 38h11v1H38zM47 58h12v1H47z" />
     <path fill="#5ae6be" d="M24 46h2v1h2v2h-2v1h-2v-2h2v-1h-2zM-40 58h29v1h-29z" />
     <path class="blink" fill="#defffa" d="M30 47h4v3h-4z" />
-    {#each installs as s, i}
+    {#each installs as host, i}
       <rect
-        x={24 + i * 7}
+        x={23 + i * 4.5}
         y="42"
-        width="5"
+        width="3.5"
         height="2"
-        fill={w.studio.apps[s].license?.host === 'client' ? '#ffc04f' : '#51ffb3'}
+        fill={host === 'client' ? '#ffc04f' : host === 'cloud' ? '#67c6ff' : '#51ffb3'}
       />
     {/each}
     <path fill="#fff8b8" d="M56 63h3v1h-3z" />
@@ -262,6 +293,22 @@
   @media (prefers-reduced-motion: no-preference) {
     .blink {
       animation: blink 1.35s steps(2) infinite;
+    }
+    .steam {
+      animation: steam 4s steps(12) infinite;
+    }
+    @keyframes steam {
+      0%,
+      100% {
+        opacity: 0;
+      }
+      30%,
+      60% {
+        opacity: 0.5;
+      }
+      to {
+        transform: translate(2px, -7px);
+      }
     }
     @keyframes blink {
       50% {
