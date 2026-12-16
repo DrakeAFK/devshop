@@ -25,7 +25,6 @@ class Session {
     try {
       const prior = await load()
       if (prior) this.world = prior
-      else this.view = 'Studio'
       this.shop =
         this.world.freight.active?.shop ??
         this.world.studio.active?.shop ??
@@ -38,8 +37,7 @@ class Session {
       this.status = 'Save error'
       this.tell('Local save unavailable or corrupt. You can still export JSON.', true)
     }
-    if (location.hash === '#studio' || this.world.freight.active || this.world.studio.active)
-      this.open(this.shop)
+    if (location.hash === '#studio') this.open(this.shop)
     this.loaded = true
   }
   tell(message: string, error = false) {
@@ -111,8 +109,7 @@ class Session {
         w.studio.lastOpened ??
         w.studio.reviews[0]?.shop ??
         'C01'
-      if (!text || w.freight.active || w.studio.active) this.open(this.shop)
-      else this.go('Workspace')
+      this.go('Workspace')
       void this.save()
     } catch {
       this.tell('Cannot read this save. Your current game is unchanged.', true)
