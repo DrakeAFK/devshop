@@ -4,8 +4,8 @@ import type { World } from './game/types'
 let database: IDBDatabase
 export async function load() {
   database = await new Promise<IDBDatabase>((resolve, reject) => {
-    // The playtest starts a new economy. Never rotate over a previous build’s slots.
-    const open = indexedDB.open('devshop-v3', 1)
+    // Schema 4 starts a clean career with workspace upgrades, dispatch & internal ops.
+    const open = indexedDB.open('devshop-v4', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('games')
     open.onerror = () => reject(open.error)
     open.onsuccess = () => resolve(open.result)

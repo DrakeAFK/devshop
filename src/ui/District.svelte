@@ -2,6 +2,7 @@
   import { ArrowRight, Mail } from '@lucide/svelte'
   import { game } from '../session.svelte'
   import { day, money } from '../game/content'
+  import { dispatchIds, dispatchScenarios } from '../game/dispatch'
   import { rivalPrice } from '../game/expansion'
   import { extraDemand, growth, localShop } from '../game/community'
   import { venues, unlocked, type Shop } from '../game/studio'
@@ -26,7 +27,7 @@
   let message = $derived(
     district.letters.find((m) => (isWarehouse(site) ? isWarehouse(m.from) : m.from === site)),
   )
-  let active = $derived(w.studio.active || w.freight.active)
+  let active = $derived(w.studio.active || w.freight.active || w.dispatch.active)
   let dockNote = $derived(
     !w.studio.apps.sort.accepted
       ? 'Packages have been looping all morning. Can you take a look at the scanner?'
@@ -202,9 +203,9 @@
     </div>
     {#if site === 'inbox'}
       <p>
-        Westbridge charges {money(rivalPrice(day(w.minute) + 1))} per shop tomorrow for its quote inbox. Compete
-        for local referrals with your own product. Nico also compares their sorter with your certified freight and
-        rush lines every night.
+        Westbridge Systems (Trust {w.rival.trust}/5 · {w.rival.lost} wins vs {w.rival.won} losses) serves{' '}
+        {w.rival.accounts.map((a) => `${a.name} (${a.satisfaction}/5)`).join(', ')} and charges{' '}
+        {money(rivalPrice(day(w.minute) + 1))} per shop tomorrow for its quote inbox.
       </p>
     {:else}
       <p>{venues[site].owner} · “{message?.text ?? (isWarehouse(site) ? dockNote : venues[site].note)}”</p>
@@ -233,6 +234,12 @@
         {#each warehouses as job}
           <button class="link" disabled={!!active} onclick={() => game.open(job)}>
             {venues[job].title}
+            <ArrowRight size={13} />
+          </button>
+        {/each}
+        {#each dispatchIds as route}
+          <button class="link" disabled={!!active} onclick={() => game.open(route)}>
+            {dispatchScenarios[route].title}
             <ArrowRight size={13} />
           </button>
         {/each}

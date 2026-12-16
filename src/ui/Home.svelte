@@ -19,6 +19,7 @@
   import ReturnJob from './ReturnJob.svelte'
   import Spotlight from './Spotlight.svelte'
   import { isWarehouse, warehouses } from '../game/warehouseCatalog'
+  import { dispatchIds, dispatchScenarios } from '../game/dispatch'
   import { milestones, shiftTerms } from '../game/community'
   import District from './District.svelte'
   import WarehouseHome from './WarehouseHome.svelte'
@@ -32,6 +33,8 @@
   let shift = $derived(w.studio.active)
   let d = $derived(usage(w, w.dev))
   let done = $derived(shops.filter((s) => w.studio.apps[s].best >= 4))
+  let renaming = $state(false)
+  let companyName = $state('')
   let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
   let goal = $derived(
     milestones(w)
@@ -66,7 +69,32 @@
 
 <div class="page home">
   <div class="row between title">
-    <h1>Workspace</h1>
+    <div class="row wrap">
+      {#if renaming}
+        <form
+          class="row"
+          onsubmit={(e) => {
+            e.preventDefault()
+            if (game.send({ type: 'renameCompany', name: companyName }).ok) renaming = false
+          }}
+        >
+          <input aria-label="Company name" maxlength="32" bind:value={companyName} />
+          <button type="submit">Save</button>
+          <button type="button" class="plain" onclick={() => (renaming = false)}>Cancel</button>
+        </form>
+      {:else}
+        <h1>{w.company}</h1>
+        <button
+          class="plain meta"
+          onclick={() => {
+            companyName = w.company
+            renaming = true
+          }}
+        >
+          Rename
+        </button>
+      {/if}
+    </div>
     <button class="goal plain" title={goal?.goal} onclick={() => game.go(done.length ? 'Skills' : 'Jobs')}>
       <Flag size={16} class="gold" />
       {#if !done.length}
@@ -119,6 +147,25 @@
       </section>
       {#if done.length}<District />{:else if !w.freight.active}<WarehouseHome />{/if}
       <Spotlight />
+      {#if w.rival.bids.length || w.rival.awarded.length}
+        <section class="pad row between wrap">
+          <div>
+            <h3>
+              {w.rival.awarded.length
+                ? `Awarded contract · ${w.rival.awarded[0].client}`
+                : `Competitive bid vs Westbridge · ${w.rival.bids.length} open`}
+            </h3>
+            <small>
+              {w.rival.awarded.length
+                ? `Deliver 4★ in Studio by Day ${w.rival.awarded[0].dueDay} to earn ${money(w.rival.awarded[0].payout)}.`
+                : 'Compare your proposal against Westbridge Systems in Jobs.'}
+            </small>
+          </div>
+          <button class="link" onclick={() => game.go('Jobs')}>
+            Review bids <ArrowRight size={14} />
+          </button>
+        </section>
+      {/if}
       {#if updates.length}
         <section class="pad">
           <div class="row between">
@@ -137,7 +184,7 @@
           {@const plan = forecast(s, false, workingPolicy(w.studio.apps[s]).revision)}
           <button
             class="jobRow plain full"
-            disabled={!!w.freight.active || (!!shift && shift.shop !== s)}
+            disabled={!!w.freight.active || !!w.dispatch.active || (!!shift && shift.shop !== s)}
             onclick={() => game.open(s)}
           >
             <Badge id={s} />
@@ -163,7 +210,20 @@
       </section>
     </div>
     <div class="stack">
-      {#if w.freight.active}<div class="dockhome active"><WarehouseHome /></div>{:else}
+      {#if w.dispatch.active}
+        <section class="guide pad">
+          <div class="eyebrow cash"><Blocks />Active Dispatch</div>
+          <h2>{dispatchScenarios[w.dispatch.active.shop].title}</h2>
+          <p>
+            {w.dispatch.active.board.jam
+              ? 'Staging dock jammed. Inspect orders in Studio.'
+              : `Minute ${w.dispatch.active.board.tick} / ${w.dispatch.active.board.duration} · Vans moving across Riverside`}
+          </p>
+          <button class="primary full" onclick={() => game.open(w.dispatch.active!.shop)}>
+            Open Dispatch <ArrowRight />
+          </button>
+        </section>
+      {:else if w.freight.active}<div class="dockhome active"><WarehouseHome /></div>{:else}
         <section class="guide pad">
           <div class="eyebrow accent">
             <Blocks />{shift ? 'On shift' : resume ? 'In progress' : done.length ? 'Next job' : 'First job'}
@@ -233,11 +293,18 @@
           <p>
             Best day {money(w.studio.bestDay)} / {money(royaltyTarget)} · {regularShops.filter(
               (s) => w.studio.apps[s].license,
-            ).length + warehouses.filter((s) => w.freight.sites[s].live).length} running
+            ).length +
+              warehouses.filter((s) => w.freight.sites[s].live).length +
+              dispatchIds.filter((d) => w.dispatch.routes[d].live).length} running
           </p>
-          <button class="link" onclick={() => game.go('Operations')}>
-            Manage hosting <ArrowRight size={14} />
-          </button>
+          <div class="row wrap between">
+            <button class="link" onclick={() => game.go('Operations')}>
+              Manage hosting <ArrowRight size={14} />
+            </button>
+            <button class="link" onclick={() => game.open('ops')}>
+              Company Ops · {w.ops.enabled ? 'Auto' : 'Manual'} <ArrowRight size={14} />
+            </button>
+          </div>
         </section>
       {/if}
       <section class="workers">

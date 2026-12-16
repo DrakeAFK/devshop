@@ -1,6 +1,7 @@
 // Portable block language shared by the interactive counter and paid shifts.
 export type Trigger = 'order' | 'return'
-export const sensors = [
+export type ProgramSection = Trigger | 'fn'
+export const warehouseSensors = [
   'destination',
   'weight',
   'urgent',
@@ -15,9 +16,55 @@ export const sensors = [
   'waiting',
   'clock',
 ] as const
-export type Sensor = (typeof sensors)[number]
+export const sensors = warehouseSensors
+export type Sensor = (typeof warehouseSensors)[number]
+export const dispatchSensors = [
+  'zone',
+  'weight',
+  'urgent',
+  'timeLeft',
+  'van1Free',
+  'van2Free',
+  'van1Load',
+  'van2Load',
+  'van1Zone',
+  'van2Zone',
+  'queued',
+  'clock',
+] as const
+export type DispatchSensor = (typeof dispatchSensors)[number]
+export const opsSensors = [
+  'cash',
+  'dailyBurn',
+  'cloudBill',
+  'freeSlots',
+  'cloudApps',
+  'missedApps',
+  'maintenanceDue',
+  'marketTomorrow',
+  'proCredits',
+  'reviewCredits',
+] as const
+export type OpsSensor = (typeof opsSensors)[number]
+export const allSensors = [...new Set([...warehouseSensors, ...dispatchSensors, ...opsSensors])] as const
+export type AnySensor = (typeof allSensors)[number]
 export type Route = 'A' | 'B' | 'C' | 'hold'
 export const routes: Record<Route, string> = { A: 'Bay A', B: 'Bay B', C: 'Bay C', hold: 'Hold & retry' }
+export const dispatchRoutes = {
+  van1: 'Van 1 (Fast)',
+  van2: 'Van 2 (Cargo)',
+  hold: 'Stage / Batch',
+  courier: 'Bike Courier ($6.50)',
+} as const
+export type DispatchRoute = keyof typeof dispatchRoutes
+export const opsActions = {
+  packOwned: 'Move cloud apps to own hardware',
+  burstCloud: 'Move overloaded apps to cloud',
+  backup: 'Prepare maintenance backup',
+  pauseAgents: 'Pause paid agents',
+  notify: 'Post workspace alert',
+} as const
+export type OpsAction = keyof typeof opsActions
 // Named registers are part of the blocks themselves. A copied stack keeps its
 // references and any new name starts at zero in the next run.
 export type Named = `$${string}`
@@ -25,8 +72,8 @@ export const isNamed = (key: unknown): key is Named =>
   typeof key === 'string' && /^\$[a-zA-Z][a-zA-Z0-9_]{0,14}$/.test(key)
 export type Variable = 'stock' | 'total' | 'memory' | Named
 export const reporters = ['quantity', 'price', 'stock', 'total', 'memory', 'paid', 'valid', 'staff'] as const
-export type Value = (typeof reporters)[number] | number | Sensor | Named
-export const operators = ['=', '+', '−', '×', '÷'] as const
+export type Value = (typeof reporters)[number] | number | AnySensor | Named
+export const operators = ['=', '+', '−', '×', '÷', '%'] as const
 export const comparisons = ['≥', '>', '=', '<', '≤', '≠'] as const
 export type Operator = (typeof operators)[number]
 export type Comparison = (typeof comparisons)[number]
@@ -42,6 +89,9 @@ type Action = {
 export type Block = { id: number } & (
   | Action
   | { op: 'route'; route: Route }
+  | { op: 'dispatch'; to: DispatchRoute }
+  | { op: 'ops'; action: OpsAction }
+  | { op: 'call' }
   | {
       op: 'if'
       also?: { join: 'and' | 'or'; left: Value; compare: Comparison; right: Value }
@@ -56,9 +106,9 @@ export type Block = { id: number } & (
   | { op: 'charge' | 'refund' | 'log'; value: Value }
   | { op: 'reply'; decision: Decision }
 )
-export type Program = Record<Trigger, Block[]> & { interval?: number }
+export type Program = Record<Trigger, Block[]> & { fn?: Block[]; interval?: number }
 export type Place = { parent: number; branch: 'yes' | 'no'; at: number }
-export const palette = ['if', 'repeat', 'math', 'charge', 'refund', 'reply', 'log'] as const
+export const palette = ['if', 'repeat', 'math', 'charge', 'refund', 'reply', 'call', 'log'] as const
 export type Op = Block['op']
 export const maxBlocks = 64
 export const maxDepth = 5
@@ -66,6 +116,12 @@ export function makeBlock(op: Op, id: number): Block {
   switch (op) {
     case 'route':
       return { op, id, route: 'A' }
+    case 'dispatch':
+      return { op, id, to: 'van1' }
+    case 'ops':
+      return { op, id, action: 'packOwned' }
+    case 'call':
+      return { op, id }
     case 'save':
       return { op, id, mode: 'create' }
     case 'show':
@@ -120,11 +176,14 @@ export function flatten(blocks: Block[]): Block[] {
 function validValue(x: Value) {
   return typeof x === 'number'
     ? Number.isInteger(x) && Math.abs(x) <= 9999
-    : isNamed(x) || [...reporters, ...sensors].includes(x)
+    : isNamed(x) || ([...reporters, ...allSensors] as readonly string[]).includes(x)
+}
+export function allBlocks(program: Program): Block[] {
+  return [...program.order, ...program.return, ...(program.fn ?? [])]
 }
 export function namesIn(program: Program): Named[] {
   const found = new Set<Named>()
-  for (const b of flatten([...program.order, ...program.return])) {
+  for (const b of flatten(allBlocks(program))) {
     for (const v of [...Object.values(b), ...Object.values((b.op === 'if' && b.also) || {})])
       if (isNamed(v)) found.add(v)
   }
@@ -150,6 +209,12 @@ export function validProgram(program: Program): boolean {
         switch (b.op) {
           case 'route':
             return Object.hasOwn(routes, b.route)
+          case 'dispatch':
+            return Object.hasOwn(dispatchRoutes, b.to)
+          case 'ops':
+            return Object.hasOwn(opsActions, b.action)
+          case 'call':
+            return true
           case 'mail':
           case 'show':
           case 'save':
@@ -193,6 +258,7 @@ export function validProgram(program: Program): boolean {
       (Number.isInteger(program.interval) && program.interval >= 1 && program.interval <= 60)) &&
     check(program.order, 1) &&
     check(program.return, 1) &&
+    (!program.fn || check(program.fn, 1)) &&
     namesIn(program).length <= 16
   )
 }
@@ -200,14 +266,15 @@ export function validProgram(program: Program): boolean {
 // A stack can move as a unit. A drop inside its own descendants is invalid.
 export function rearrange(
   program: Program,
-  event: Trigger,
+  event: ProgramSection,
   source: Op | number | Block[],
   place: Place | null,
   duplicate = false,
 ): Program | null {
   const draft: Program = JSON.parse(JSON.stringify(program))
-  const list = draft[event]
-  let serial = Math.max(0, ...flatten([...draft.order, ...draft.return]).map((b) => b.id))
+  if (event === 'fn' && !draft.fn) draft.fn = []
+  const list = draft[event]!
+  let serial = Math.max(0, ...flatten(allBlocks(draft)).map((b) => b.id))
   const blocks = flatten(list)
   const stacks = [
     list,
@@ -240,6 +307,7 @@ export function rearrange(
     const at = place.at - Number(!duplicate && target === from && index < place.at)
     target.splice(at, 0, ...items)
   } else if (!from || duplicate) return null
+  if (draft.fn && !draft.fn.length) delete draft.fn
   return validProgram(draft) ? draft : null
 }
 
@@ -265,7 +333,8 @@ export interface Counter {
   memory: number
 }
 export interface Ticket {
-  sensors?: Partial<Record<Sensor, number>>
+  sensors?: Partial<Record<AnySensor, number>>
+  mode?: 'shop' | 'service' | 'warehouse' | 'dispatch' | 'ops'
   policy?: import('./expansion').Policy
   request?: RequestData
   event: Trigger
@@ -282,6 +351,9 @@ export interface Frame extends Counter {
 }
 export interface Execution extends Counter {
   route?: Route
+  dispatchTo?: DispatchRoute
+  opsActions: OpsAction[]
+  cycles: number
   displayed?: BusinessRecord[]
   sent: string[]
   shown: string[]
@@ -318,6 +390,8 @@ function calculate(a: number, op: Operator, b: number) {
       return a * b
     case '÷':
       return Math.trunc(a / b)
+    case '%':
+      return a % b
   }
 }
 export const replies: Record<Decision, string> = {
@@ -330,6 +404,7 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
   const rows = (counter.rows ?? []).map((row) => ({ ...row }))
   const sent: string[] = [],
     shown: string[] = []
+  const opsLog: OpsAction[] = []
   let displayed: BusinessRecord[] | undefined
   const registers = { ...counter.vars }
   const vars: Record<string, number> = {
@@ -346,12 +421,13 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
   const read = (v: Value) => (typeof v === 'number' ? v : isNamed(v) ? (registers[v] ?? 0) : (vars[v] ?? 0))
   const trace: Frame[] = []
   let route: Route | undefined
+  let dispatchTo: DispatchRoute | undefined
   let decision: Decision | undefined
   let payment = 0
   let error: string | undefined
   function run(list: Block[]) {
     for (const b of list) {
-      if (error || decision || route) return
+      if (error || decision || route || dispatchTo) return
       if (trace.length >= 128) {
         error = 'The script timed out after 128 instructions.'
         return
@@ -372,6 +448,24 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
           else route = b.route
           record(error ?? (b.route === 'hold' ? routes.hold : 'Send to ' + routes[b.route]))
           return
+        case 'dispatch':
+          if (!input.sensors || input.event !== 'order') error = 'Dispatch needs a ready delivery order.'
+          else dispatchTo = b.to
+          record(error ?? 'Dispatch → ' + dispatchRoutes[b.to])
+          return
+        case 'ops':
+          if (input.mode !== 'ops') {
+            error = 'This action only runs in Company Ops.'
+            record(error)
+            return
+          }
+          opsLog.push(b.action)
+          record(opsActions[b.action])
+          break
+        case 'call':
+          record(program.fn?.length ? 'Call helper' : 'Helper is empty')
+          if (program.fn?.length) run(program.fn)
+          break
         case 'show':
         case 'save':
         case 'mail': {
@@ -426,7 +520,7 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
             error = 'Repeat needs a count from 0 to 32.'
             return
           }
-          for (let i = 0; i < n && !decision && !error && !route; i++) run(b.yes)
+          for (let i = 0; i < n && !decision && !error && !route && !dispatchTo; i++) run(b.yes)
           break
         }
         case 'math': {
@@ -435,7 +529,9 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
           const after = calculate(before, b.operator, x)
           if (!Number.isFinite(after) || Math.abs(after) > 1000000) {
             error =
-              x === 0 && b.operator === '÷' ? 'Cannot divide by zero.' : 'Number exceeded the register limit.'
+              x === 0 && (b.operator === '÷' || b.operator === '%')
+                ? 'Cannot divide by zero.'
+                : 'Number exceeded the register limit.'
             record(error)
             return
           }
@@ -469,7 +565,10 @@ export function executeBlocks(program: Program, input: Ticket, counter: Counter)
   run(program[input.event])
   return {
     trace,
+    cycles: trace.length,
     ...(route ? { route } : {}),
+    ...(dispatchTo ? { dispatchTo } : {}),
+    opsActions: opsLog,
     ...(Object.keys(registers).length ? { vars: registers } : {}),
     payment,
     rows,

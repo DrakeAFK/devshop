@@ -2,24 +2,35 @@
   import { game } from '../session.svelte'
   import { usage } from '../game/systems'
   import { shops } from '../game/studio'
+  import { dispatchIds } from '../game/dispatch'
   import { isWarehouse } from '../game/warehouseCatalog'
   import { day } from '../game/content'
   import Skyline from './Skyline.svelte'
 
   const w = $derived(game.world)
+  const loft = $derived(w.decor.includes('loft'))
+  const hasPlant = $derived(w.decor.includes('plant'))
+  const hasLamp = $derived(w.decor.includes('lamp'))
+  const hasEspresso = $derived(w.decor.includes('espresso'))
+  const hasMonitors = $derived(w.decor.includes('monitors'))
   const rack = $derived(w.owned.includes('rack'))
   const server = $derived(w.owned.includes('server'))
   const pro = $derived(w.dev === 'workstation')
   const desktop = $derived(w.dev !== 'notebook')
-  const installs = $derived(
-    shops.flatMap((s) => {
+  const installs = $derived([
+    ...shops.flatMap((s) => {
       const plan = isWarehouse(s) ? w.freight.sites[s].live : w.studio.apps[s].license
       return plan ? [plan.host] : []
     }),
-  )
+    ...dispatchIds.flatMap((d) => {
+      const live = w.dispatch.routes[d].live
+      return live ? [live.host] : []
+    }),
+  ])
   const bakery = $derived(w.studio.apps.C01)
   const firstDay = $derived(bakery.deliveredAt !== undefined && day(bakery.deliveredAt) === day(w.minute))
   const upgrades = $derived(shops.filter((s) => w.studio.apps[s].policy.revision > 1))
+  const hasDispatch = $derived(dispatchIds.some((d) => !!w.dispatch.routes[d].accepted))
   const syntax = ['#ffad6e', '#9ecaff', '#69ead0', '#bac6ec', '#e586b9']
 </script>
 
@@ -67,12 +78,19 @@
     <pattern id="holes" width="6" height="6" patternUnits="userSpaceOnUse">
       <path fill="#090f1c" d="M0 0h2v2H0z" />
     </pattern>
+    <pattern id="loftBrick" width="12" height="8" patternUnits="userSpaceOnUse">
+      <path fill="#382529" d="M0 0h11v3H0zM6 4h5v3H6zM0 4h5v3H0z" />
+    </pattern>
   </defs>
   <Skyline hour={Math.floor(w.minute / 60) % 24} />
-  <!-- Equipment rails either side of the window -->
-  <path fill="url(#wall)" d="M0 0h75v104H0z" />
-  <path fill="#1b2030" d="M366 0h82v101h-82z" />
-  <path fill="url(#holes)" d="M0 0h67v100H0zM377 0h71v100h-71z" />
+  <!-- Equipment rails or brick loft columns either side of the window -->
+  <path fill={loft ? '#28191e' : 'url(#wall)'} d="M0 0h75v104H0z" />
+  <path fill={loft ? '#28191e' : '#1b2030'} d="M366 0h82v101h-82z" />
+  <path fill={loft ? 'url(#loftBrick)' : 'url(#holes)'} opacity={loft ? '.65' : '1'} d="M0 0h67v100H0zM377 0h71v100h-71z" />
+  {#if loft}
+    <path fill="#1b2334" d="M56 0h336v4H56z" />
+    <path fill="#ffba64" opacity=".2" d="M75 0h291v2H75z" />
+  {/if}
   <path fill="#090e18" d="M67 0h6v94h-6zM368 0h9v97h-9zM0 36h61v5H0zM0 76h66v5H0z" />
   <path fill="#3c4450" d="M73 0h3v89h-3zM366 0h2v90h-2zM0 35h62v1H0zM0 74h61v2H0z" />
   <path fill="#141921" d="M0 0h57v34H0z" />
@@ -140,7 +158,28 @@
   <path fill="#ffb648" opacity=".14" d="M91 45h28l48 62H51z" />
   <ellipse cx="105" cy="50" rx="48" ry="50" fill="url(#worklight)" />
   <path fill="#fff3aa" d="M90 42h30v2H90zM99 44h12v4H99z" />
-  <!-- Coffee, loose components and test leads -->
+  <!-- Coffee, espresso machine, desk fern, and client keepsakes -->
+  {#if hasEspresso}
+    <g transform="translate(56 76)">
+      <title>Espresso Machine</title>
+      <path fill="#101521" d="M0 0h21v28H0z" />
+      <path fill="#6d788c" d="M2 2h17v10H2z" />
+      <path fill="#383e4e" d="M4 12h13v11H4z" />
+      <path fill="#d4894d" d="M9 13h7v3H9zM2 4h3v2H2z" />
+      <rect x="15" y="4" width="2" height="2" fill="#5cf2cb" />
+      <path fill="#b9c3d4" d="M5 24h11v3H5z" />
+    </g>
+  {/if}
+  {#if hasPlant}
+    <g transform="translate(122 83)">
+      <title>Desk Fern</title>
+      <path fill="#0d131f" d="M3 16h12v10H3z" />
+      <path fill="#b8603c" d="M4 17h10v8H4z" />
+      <path fill="#dc7d4f" d="M3 16h12v2H3z" />
+      <path fill="#3ca36e" d="M7 6h3v10H7zM2 8h4v6H2zM11 9h4v5h-4zM5 3h7v4H5z" />
+      <path fill="#6be297" d="M8 4h2v9H8zM3 9h3v3H3zM12 10h2v2h-2z" />
+    </g>
+  {/if}
   <path fill="#181723" d="M80 117h48v3H80zM83 89h32v30H87v-9h-9v-3h-3V94h8z" />
   <path fill="#b57247" d="M80 98h5v9h-5z" />
   <path fill="#3c3234" d="M86 92h26v23H89z" />
@@ -173,7 +212,22 @@
   <path fill="#b69d6b" d="M2 128h9v1H2zM35 128h7v2h-7zM8 134h5v2H8zM34 135h12v1H34z" />
   <path fill="#121a29" d="M13 128h13l8 7H21z" />
   <path stroke="#09111c" stroke-width="3" fill="none" d="M0 119q57-6 70 14t34 25M298 106q68-8 33 12t71-23" />
+  {#if hasLamp}
+    <ellipse cx="224" cy="48" rx="92" ry="44" fill="url(#blueLight)" opacity=".95" />
+    <ellipse cx="224" cy="54" rx="70" ry="28" fill="url(#worklight)" opacity=".32" />
+  {/if}
   <!-- The primary display grows with the player's machine. -->
+  {#if hasMonitors}
+    <g transform={pro ? 'translate(115 44)' : 'translate(304 26)'}>
+      <title>Telemetry Display</title>
+      <path fill="#0a0f1b" d="M0 0h42v42H0zM16 42h10v6H16z" />
+      <path fill="#132539" d="M3 3h36v35H3z" />
+      <path fill="#2c4e6b" d="M3 3h36v4H3z" />
+      <path fill="none" stroke="#6eecc2" stroke-width="1.4" d="M6 26l6-5 5 3 6-9 6 4 6-7" />
+      <rect x="6" y="31" width="12" height="2" fill="#77b7ff" />
+      <rect x="21" y="31" width="14" height="2" fill="#ffbe64" />
+    </g>
+  {/if}
   {#if desktop}
     <path fill="#0b0f19" d="M215 80h18v23h18v6h-54v-6h18z" />
     <path fill="#464859" d="M216 89h4v14h-4zM198 103h53v1h-53z" />
@@ -222,7 +276,10 @@
   <path fill="#080f1b" d="M159 113h130l15 18v6H144v-6z" />
   <path fill="#45465a" d="M159 113h130l15 18H144z" />
   <path fill="url(#keys)" d="M161 114h126l10 12H151z" />
-  <path fill="#f5a246" d="M161 114h6v2h-6zM281 120h8v3h-8zM149 132h18v1h-18z" />
+  <path fill={hasLamp ? '#70e8c8' : '#f5a246'} d="M161 114h6v2h-6zM281 120h8v3h-8zM149 132h18v1h-18z" />
+  {#if hasLamp}
+    <path fill="#e39eff" opacity=".7" d="M175 117h10v2h-10zM247 117h12v2h-12z" />
+  {/if}
   <path fill="#182431" d="M203 124h42v3h-42z" />
   <path fill="#7791aa" d="M167 132h126v1H167zM211 128h26v2h-26z" />
   <path fill="#0d121c" d="M311 123h11v3h4v10h-17v-11h2z" />
@@ -248,6 +305,62 @@
     <path fill="#313441" d="M315 50h35v56h-35z" />
     <path fill="url(#vents)" d="M317 52h30v42h-30z" />
     <path fill="#77c7e0" d="M318 99h10v2h-10z" />
+  {/if}
+  {#if server && rack && loft}
+    {@const sSlots = usage(w, 'server').slots}
+    <g transform="translate(3 42)">
+      <title>Mini home server (Loft side bay)</title>
+      <path fill="#101623" d="M0 0h50v42H0z" />
+      <path fill="#485064" d="M1 1h47v2H3v35H1z" />
+      {#each Array(4) as _, i}
+        <g transform="translate(4 {5 + i * 9})">
+          <path fill="#2a313d" d="M0 0h42v7H0z" />
+          <path fill="url(#vents)" d="M2 1h24v5H2z" />
+          <rect x="31" y="3" width="4" height="2" fill={i < sSlots ? '#6bffbf' : '#56716e'} />
+          <rect x="37" y="3" width="2" height="2" fill="#e8a854" class:blink={i < sSlots} />
+        </g>
+      {/each}
+    </g>
+  {/if}
+  {#if desktop}
+    <g transform="translate(10 135)">
+      <title>Original Used notebook · Day 1</title>
+      <path fill="#0a0f1b" d="M0 0h30v12H0z" />
+      <path fill="#384054" d="M2 2h26v7H2z" />
+      <path fill="#5a657d" d="M0 9h30v2H0z" />
+      <rect x="24" y="4" width="2" height="2" fill="#ffb84d" />
+    </g>
+  {/if}
+  {#if w.studio.apps.theater.accepted && w.community.clients.theater.trust >= 3}
+    <g transform="translate(136 136)">
+      <title>Riverside Theater passes</title>
+      <path fill="#cf4f6b" d="M0 0h14v7H0z" />
+      <path fill="#ffd98a" d="M2 2h10v3H2z" />
+    </g>
+  {/if}
+  {#if w.studio.apps.C04.accepted && w.community.clients.C04.trust >= 3}
+    <g transform="translate(377 49)">
+      <title>Southside Cycles brass bell</title>
+      <path fill="#d49e47" d="M0 3a4 4 0 0 1 8 0v3H0z" />
+      <path fill="#ffdf8a" d="M2 1h3v2H2z" />
+    </g>
+  {/if}
+  {#if w.studio.apps.C05.accepted && w.community.clients.C05.trust >= 3}
+    <g transform="translate(390 48)">
+      <title>North Dock Supply token</title>
+      <path fill="#5a88cf" d="M0 0h10v8H0z" />
+      <path fill="#9bc2ff" d="M2 2h6v2H2zM2 5h6v1H2z" />
+    </g>
+  {/if}
+  {#if hasDispatch}
+    <g transform="translate(373 80)">
+      <title>Riverside Courier die-cast van</title>
+      <path fill="#101623" d="M0 2h16v9H0z" />
+      <path fill="#5adbb8" d="M1 3h10v6H1z" />
+      <path fill="#9ecaff" d="M11 4h4v5h-4z" />
+      <circle cx="4" cy="11" r="2" fill="#2b3140" />
+      <circle cx="13" cy="11" r="2" fill="#2b3140" />
+    </g>
   {/if}
   {#if server || rack}
     {@const slots =

@@ -1,3 +1,5 @@
+import { audio } from './audio.svelte'
+import { isDispatch, type DispatchId } from './game/dispatch'
 import { isWarehouse } from './game/warehouseCatalog'
 import { workingPolicy } from './game/expansion'
 import type { Shop } from './game/studio'
@@ -6,8 +8,10 @@ import { applyCommand, createWorld } from './game/world'
 import { load, save } from './storage'
 import { deserialize, serialize } from './game/save'
 
+export type StudioTarget = Shop | DispatchId | 'ops'
 export type View = 'Studio' | 'Workspace' | 'Jobs' | 'Operations' | 'Market' | 'Ledger' | 'Skills'
 class Session {
+  target = $state<StudioTarget>('C01')
   shop = $state<Shop>('C01')
   entry = $state<'practice' | 'shift' | 'income' | 'report' | 'rush'>('practice')
   world = $state(createWorld())
@@ -25,19 +29,22 @@ class Session {
     try {
       const prior = await load()
       if (prior) this.world = prior
-      this.shop =
+      const activeShop =
         this.world.freight.active?.shop ??
+        this.world.dispatch.active?.shop ??
         this.world.studio.active?.shop ??
         this.world.studio.lastOpened ??
         this.world.studio.reviews[0]?.shop ??
         'C01'
+      this.target = activeShop
+      if (!isDispatch(activeShop)) this.shop = activeShop
       this.status = 'Saved'
     } catch {
       this.saveBlocked = true
       this.status = 'Save error'
       this.tell('Local save unavailable or corrupt. You can still export JSON.', true)
     }
-    if (location.hash === '#studio') this.open(this.shop)
+    if (location.hash === '#studio') this.open(this.target)
     this.loaded = true
   }
   tell(message: string, error = false) {
@@ -59,31 +66,49 @@ class Session {
     }
   }
   send = (c: Command) => {
+    const beforeIncome = this.world.income
+    const beforeDrills = this.world.drills.length
+    const beforeJam = !!this.world.freight.active?.floor.jam || !!this.world.dispatch.active?.board.jam
     const outcome = applyCommand(this.world, c)
-    if (outcome.ok) void this.save()
+    if (outcome.ok) {
+      void this.save()
+      const afterJam = !!this.world.freight.active?.floor.jam || !!this.world.dispatch.active?.board.jam
+      if (this.world.income > beforeIncome || this.world.drills.length > beforeDrills) audio.chime()
+      else if (!beforeJam && afterJam) audio.alert()
+    } else {
+      audio.alert()
+    }
     this.tell(outcome.message, !outcome.ok)
     return outcome
   }
-  open = (shop: Shop, entry?: 'practice' | 'shift' | 'income' | 'report' | 'rush') => {
-    const active = this.world.freight.active ?? this.world.studio.active
-    this.shop = active?.shop ?? shop
-    const app = this.world.studio.apps[this.shop]
-    this.entry = active
-      ? 'shift'
-      : (entry ??
-        ((isWarehouse(this.shop)
-          ? this.world.freight.sites[this.shop].result
-          : app.report && app.report.policy.revision === workingPolicy(app).revision) &&
-        JSON.stringify(app.draft) === JSON.stringify(app.version)
-          ? 'report'
-          : 'practice'))
+  open = (target: StudioTarget, entry?: 'practice' | 'shift' | 'income' | 'report' | 'rush') => {
+    const active = this.world.freight.active ?? this.world.dispatch.active ?? this.world.studio.active
+    const chosen: StudioTarget = active ? active.shop : target
+    this.target = chosen
+    if (chosen === 'ops') {
+      this.entry = entry ?? 'practice'
+    } else if (isDispatch(chosen)) {
+      this.entry = active ? 'shift' : (entry ?? (this.world.dispatch.routes[chosen].result ? 'report' : 'practice'))
+    } else {
+      this.shop = chosen
+      const app = this.world.studio.apps[chosen]
+      this.entry = active
+        ? 'shift'
+        : (entry ??
+          ((isWarehouse(chosen)
+            ? this.world.freight.sites[chosen].result
+            : app.report && app.report.policy.revision === workingPolicy(app).revision) &&
+          JSON.stringify(app.draft) === JSON.stringify(app.version)
+            ? 'report'
+            : 'practice'))
+    }
     this.view = 'Studio'
     this.drawer = null
     document.querySelector('main')?.scrollTo(0, 0)
     window.scrollTo(0, 0)
   }
   go = (view: View) => {
-    if (view === 'Studio') return this.open(this.shop)
+    if (view === 'Studio') return this.open(this.target)
     this.view = view
     this.drawer = null
     this.live = false
@@ -103,12 +128,15 @@ class Session {
         return
       this.saveBlocked = false
       this.world = w
-      this.shop =
+      const active =
         w.freight.active?.shop ??
+        w.dispatch.active?.shop ??
         w.studio.active?.shop ??
         w.studio.lastOpened ??
         w.studio.reviews[0]?.shop ??
         'C01'
+      this.target = active
+      if (!isDispatch(active)) this.shop = active
       this.go('Workspace')
       void this.save()
     } catch {

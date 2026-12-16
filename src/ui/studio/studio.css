@@ -125,6 +125,18 @@
   --tone: #58273c;
   --ink: #ff99ae;
 }
+.studio .op-dispatch {
+  --tone: #173d47;
+  --ink: #6ee7d4;
+}
+.studio .op-ops {
+  --tone: #2b385a;
+  --ink: #9fc2ff;
+}
+.studio .op-call {
+  --tone: #4a3154;
+  --ink: #e4aaff;
+}
 .studio .piece,
 .brickFace,
 .brickMiddle,

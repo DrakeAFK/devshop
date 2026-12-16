@@ -23,10 +23,15 @@
     Save,
     RotateCcw,
     ArrowRight,
+    Volume2,
+    VolumeX,
   } from '@lucide/svelte'
-  import { day, time, money, stamp, duration } from './game/content'
+  import { audio } from './audio.svelte'
+  import { day, time, money, stamp, duration, isRaining, keys, devices } from './game/content'
+  import { isDispatch } from './game/dispatch'
   import { nextEvent } from './game/world'
   import { workingPolicy } from './game/expansion'
+  import { usage } from './game/systems'
   import { game, type View } from './session.svelte'
   import Studio from './ui/studio/Studio.svelte'
   import Home from './ui/Home.svelte'
@@ -45,12 +50,21 @@
     Skills: ChartNoAxesColumnIncreasing,
   }
   let w = $derived(game.world)
-  let alerts = $derived(Object.values(w.studio.apps).filter((app) => app.offer && !app.otherDraft))
+  let alerts = $derived(
+    Object.values(w.studio.apps).filter((app) => app.offer && !app.otherDraft).length + w.rival.bids.length,
+  )
+  let companyInput = $state('')
   let panel = $state<HTMLDialogElement>()
   let upload = $state<HTMLInputElement>()
   $effect(() => {
-    if (game.drawer) panel?.showModal()
-    else panel?.close()
+    if (game.drawer) {
+      companyInput = w.company
+      panel?.showModal()
+    } else panel?.close()
+  })
+  $effect(() => {
+    const slots = keys(devices).reduce((sum, d) => sum + (w.owned.includes(d) ? usage(w, d).slots : 0), 0)
+    audio.syncAmbience(isRaining(w.minute, w.seed), slots, game.loaded && !game.drawer)
   })
   onMount(() => {
     void game.init()
@@ -60,7 +74,7 @@
     const tick = setInterval(() => {
       phase = (phase + 1) % 16
       if (w.speed && !game.drawer && !document.hidden) {
-        if (w.freight.active) {
+        if (w.freight.active || w.dispatch.active) {
           if (phase % (16 / w.speed) === 0) game.send({ type: 'advance', minutes: 1 })
           return
         }
@@ -124,11 +138,19 @@
       <Star size={18} class="gold" fill="currentColor" />{w.rep} <span>Rep</span>
     </button>
     <div class="separator"></div>
+    <button
+      class="plain muted"
+      aria-label={audio.enabled ? 'Mute audio' : 'Enable workshop audio'}
+      title={audio.enabled ? 'Workshop audio: ON' : 'Workshop audio: OFF'}
+      onclick={() => audio.toggle()}
+    >
+      {#if audio.enabled}<Volume2 size={18} />{:else}<VolumeX size={18} />{/if}
+    </button>
     <button class="plain muted saved" onclick={() => (game.drawer = 'settings')}>
       <CheckCheck size={17} />{game.status}
     </button>
     <button class="plain bell" aria-label="Notifications" onclick={() => (game.drawer = 'notices')}>
-      <Bell size={20} />{#if alerts.length}<i></i>{/if}
+      <Bell size={20} />{#if alerts}<i></i>{/if}
     </button>
   </header>
   <div class="shell">
@@ -140,7 +162,7 @@
           onclick={() => game.go(name as View)}
         >
           <Icon size={22} strokeWidth={1.8} />{name}
-          {#if (name === 'Studio' && (w.studio.active || w.freight.active)) || (name === 'Jobs' && alerts.length)}<i
+          {#if (name === 'Studio' && (w.studio.active || w.freight.active || w.dispatch.active)) || (name === 'Jobs' && alerts)}<i
             ></i>{/if}
         </button>
       {/each}
@@ -149,8 +171,8 @@
     </nav>
     <main class:bench={game.view === 'Studio'}>
       {#if game.view === 'Workspace'}<Home />
-      {:else if game.view === 'Studio'}{#key game.world.seed + game.shop + workingPolicy(w.studio.apps[game.shop]).revision}<Studio
-            shop={game.shop}
+      {:else if game.view === 'Studio'}{#key game.world.seed + game.target + (game.target === 'ops' || isDispatch(game.target) ? 0 : workingPolicy(w.studio.apps[game.shop]).revision)}<Studio
+            target={game.target}
           />{/key}
       {:else if game.view === 'Jobs'}<Jobs />
       {:else if game.view === 'Operations'}<Operations />
@@ -169,7 +191,20 @@
       <p>
         Autosaved on this device. Time pauses when you leave. Export a copy before switching devices or sites.
       </p>
+      <form
+        class="row"
+        onsubmit={(e) => {
+          e.preventDefault()
+          game.send({ type: 'renameCompany', name: companyInput })
+        }}
+      >
+        <input aria-label="Company name" maxlength="32" bind:value={companyInput} />
+        <button type="submit">Rename</button>
+      </form>
       <div class="stack">
+        <button onclick={() => audio.toggle()}>
+          {#if audio.enabled}<Volume2 size={16} />Audio ON (rain, train, server hum & clicks){:else}<VolumeX size={16} />Audio OFF{/if}
+        </button>
         <button onclick={() => game.save()}><Save />Save now · {game.status}</button>
         <button onclick={() => game.export()}><Download />Export save</button>
         <button onclick={() => upload?.click()}><Upload />Import save</button>
@@ -190,8 +225,8 @@
         {#if game.toast && game.error}<p class="danger">{game.toast}</p>{/if}
       </div>
     {:else}
-      {#if alerts.length}<button class="primary" onclick={() => game.go('Jobs')}>
-          View new work · {alerts.length}
+      {#if alerts}<button class="primary" onclick={() => game.go('Jobs')}>
+          View new work · {alerts}
           <ArrowRight />
         </button>{/if}
       {#each w.notices as n}<div class="line">

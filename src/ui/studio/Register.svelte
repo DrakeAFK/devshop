@@ -119,7 +119,7 @@
     }
   }
   $effect(() => {
-    const event = editor.current
+    const event: Trigger = editor.current === 'return' ? 'return' : 'order'
     untrack(() => {
       if (request?.event !== event) prepare(event)
       if (!active && !showReview && panel === 'shift' && !app.draft[event].length) panel = 'practice'
@@ -211,6 +211,7 @@
     }
   }
   function play() {
+    const event: Trigger = editor.current === 'return' ? 'return' : 'order'
     const input: Ticket =
       isService(shop) && request
         ? copy(request)
@@ -218,8 +219,8 @@
             name: 'Practice',
             quantity: Math.max(1, number(quantity)),
             price,
-            event: editor.current,
-            paid: editor.current === 'return' ? number(paid) : 0,
+            event,
+            paid: event === 'return' ? number(paid) : 0,
           }
     input.policy = policy
     example = { input, before: { ...till }, after: till, amount: 0, detail: '', status: 'ok', wave: 0, at: 0 }
@@ -279,7 +280,7 @@
   function reset() {
     guided = false
     till = { stock: venue.stock, memory: 0 }
-    prepare(editor.current)
+    prepare(editor.current === 'return' ? 'return' : 'order')
     price = venue.price
     trial = undefined
     example = undefined

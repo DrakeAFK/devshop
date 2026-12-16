@@ -15,7 +15,10 @@
   } from '../game/studio'
   import type { Agent } from '../game/types'
   import { warehouses, liveIncome } from '../game/warehouseCareer'
+  import { dispatchIds } from '../game/dispatch'
+  import { dispatchLiveIncome } from '../game/dispatchCareer'
   import WarehouseOps from './WarehouseOps.svelte'
+  import DispatchOps from './DispatchOps.svelte'
   import { shiftLabels } from '../game/community'
   import License from './studio/License.svelte'
   import ReturnJob from './ReturnJob.svelte'
@@ -38,14 +41,20 @@
     document.getElementById('plan-' + shop)?.scrollIntoView({ block: 'start' })
   }
 
-  let active = $derived(w.studio.active || w.freight.active)
-  let hasContracts = $derived(contracts.length || warehouses.some((s) => w.studio.apps[s].accepted))
+  let active = $derived(w.studio.active || w.freight.active || w.dispatch.active)
+  let hasContracts = $derived(
+    contracts.length ||
+      warehouses.some((s) => w.studio.apps[s].accepted) ||
+      dispatchIds.some((d) => !!w.dispatch.routes[d].accepted),
+  )
   let rush = $derived(day(w.minute) % 3 === 2)
   let ceiling = $derived(
     deployments.reduce((sum, s) => {
       const l = w.studio.apps[s].license!
       return sum + projection(w, s, l.host, l.lanes, day(w.minute) + 1, l.policy.revision).net
-    }, 0) + warehouses.reduce((sum, s) => sum + liveIncome(w, s), 0),
+    }, 0) +
+      warehouses.reduce((sum, s) => sum + liveIncome(w, s), 0) +
+      dispatchIds.reduce((sum, d) => sum + dispatchLiveIncome(w, d), 0),
   )
 </script>
 
@@ -97,7 +106,25 @@
       </div>
     {/if}
   </section>
+  <section class="pad row between wrap">
+    <div>
+      <h3>Internal Tools · Company Ops</h3>
+      <small>
+        {w.ops.enabled ? 'Enabled at midnight · ' : 'Manual mode · '}
+        {w.ops.lastRun ? w.ops.lastRun.summary : 'Automate hosting, cloud bursting, and backups with blocks.'}
+      </small>
+    </div>
+    <div class="row wrap">
+      <button onclick={() => game.send({ type: 'ops', action: 'toggle' })}>
+        {w.ops.enabled ? 'Disable auto' : 'Enable auto'}
+      </button>
+      <button class="primary" onclick={() => game.open('ops')}>
+        Edit Ops script <ArrowRight size={15} />
+      </button>
+    </div>
+  </section>
   <WarehouseOps />
+  <DispatchOps />
   {#each ['Choose hosting', 'Managed by you', 'Client hosted'] as group}
     {@const list = contracts.filter((s) => {
       const live = w.studio.apps[s].license

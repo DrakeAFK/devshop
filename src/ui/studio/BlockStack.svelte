@@ -3,8 +3,12 @@
   import { Copy, GripVertical, X, Plus, Move } from '@lucide/svelte'
   import {
     actions,
+    dispatchRoutes,
+    opsActions,
     routes,
     isNamed,
+    type DispatchRoute,
+    type OpsAction,
     type Route,
     comparisons,
     operators,
@@ -131,7 +135,7 @@
         </button>
         <span class="terms" title={notes[b.op]}>
           {#if b.op === 'if'}
-            if <Operand label="Left value" value={b.left} change={(left) => editor.edit(b.id, { left })} />
+            if <Operand {editor} label="Left value" value={b.left} change={(left) => editor.edit(b.id, { left })} />
             <select
               aria-label="Comparison"
               value={b.compare}
@@ -139,7 +143,7 @@
             >
               {#each comparisons as op}<option>{op}</option>{/each}
             </select>
-            <Operand label="Right value" value={b.right} change={(right) => editor.edit(b.id, { right })} />
+            <Operand {editor} label="Right value" value={b.right} change={(right) => editor.edit(b.id, { right })} />
             {b.also ? '' : 'then'}
             {#if b.also}
               <select
@@ -155,6 +159,7 @@
                 <option>and</option><option>or</option><option value="">Remove</option>
               </select>
               <Operand
+                {editor}
                 label="Second left"
                 value={b.also.left}
                 change={(left) => editor.edit(b.id, { also: { ...b.also!, left } })}
@@ -168,16 +173,30 @@
                 {#each comparisons as op}<option>{op}</option>{/each}
               </select>
               <Operand
+                {editor}
                 label="Second right"
                 value={b.also.right}
                 change={(right) => editor.edit(b.id, { also: { ...b.also!, right } })}
               /> then
-            {:else if editor.warehouse}
+            {:else}
               <button
                 class="also"
                 title="Add another condition"
                 onclick={() =>
-                  editor.edit(b.id, { also: { join: 'and', left: 'openA', compare: '=', right: 1 } })}
+                  editor.edit(b.id, {
+                    also: {
+                      join: 'and',
+                      left: editor.warehouse
+                        ? 'openA'
+                        : editor.dispatch
+                          ? 'van1Free'
+                          : editor.ops
+                            ? 'freeSlots'
+                            : 'quantity',
+                      compare: editor.ops ? '≥' : '=',
+                      right: 1,
+                    },
+                  })}
               >
                 + and/or
               </button>
@@ -191,8 +210,29 @@
             >
               {#each Object.entries(routes) as [key, name]}<option value={key}>{name}</option>{/each}
             </select> & stop
+          {:else if b.op === 'dispatch'}
+            assign
+            <select
+              aria-label="Dispatch target"
+              value={b.to}
+              onchange={(e) => editor.edit(b.id, { to: e.currentTarget.value as DispatchRoute })}
+            >
+              {#each Object.entries(dispatchRoutes) as [key, name]}<option value={key}>{name}</option>{/each}
+            </select> & stop
+          {:else if b.op === 'ops'}
+            run
+            <select
+              aria-label="Ops action"
+              value={b.action}
+              onchange={(e) => editor.edit(b.id, { action: e.currentTarget.value as OpsAction })}
+            >
+              {#each Object.entries(opsActions) as [key, name]}<option value={key}>{name}</option>{/each}
+            </select>
+          {:else if b.op === 'call'}
+            call helper routine
           {:else if b.op === 'repeat'}
             repeat <Operand
+              {editor}
               label="Repeat count"
               value={b.times}
               change={(times) => editor.edit(b.id, { times })}
@@ -209,7 +249,7 @@
                 } else editor.edit(b.id, { target: e.currentTarget.value as Variable })
               }}
             >
-              {#each [...(editor.warehouse ? ['memory', 'total'] : ['total', 'stock', 'memory']), ...editor.names] as key}<option>
+              {#each [...(editor.warehouse || editor.dispatch || editor.ops ? ['memory', 'total'] : ['total', 'stock', 'memory']), ...editor.names] as key}<option>
                   {key}
                 </option>{/each}
               <option value="new">New variable…</option>
@@ -221,7 +261,7 @@
             >
               {#each operators as op}<option value={op}>{op === '=' ? 'set to' : op}</option>{/each}
             </select>
-            <Operand label="Amount" value={b.value} change={(value) => editor.edit(b.id, { value })} />
+            <Operand {editor} label="Amount" value={b.value} change={(value) => editor.edit(b.id, { value })} />
           {:else if b.op === 'show'}
             Show all records
           {:else if b.op === 'save'}
@@ -253,6 +293,7 @@
           {:else}
             {b.op === 'log' ? 'watch' : b.op}
             <Operand
+              {editor}
               label={label + ' value'}
               value={b.value}
               change={(value) => editor.edit(b.id, { value })}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Play, Pause } from '@lucide/svelte'
+  import { flatten } from '../../game/blocks'
   import { game } from '../../session.svelte'
   import { isService } from '../../game/services'
   import type { Editor } from './editor.svelte'
@@ -8,6 +9,11 @@
   const current = $derived(editor.trace[editor.frame])
   const previous = $derived(editor.trace[editor.frame - 1])
   const last = $derived(editor.frame === editor.trace.length - 1)
+  const inHelper = $derived(
+    !!current &&
+      editor.current !== 'fn' &&
+      flatten(editor.draft.fn ?? []).some((b) => b.id === current.id),
+  )
 
   function step(by: number) {
     editor.playing = false
@@ -67,12 +73,15 @@
         <ChevronRight size={15} />
       </button>
       <div class="grow"></div>
-      <span class="meta">Step {editor.frame + 1}/{editor.trace.length}</span>
+      {#if inHelper}
+        <button class="plain accent" onclick={() => editor.event('fn')}>in Helper (fn)</button>
+      {/if}
+      <span class="meta">Step {editor.frame + 1}/{editor.trace.length} ({editor.trace.length} ops)</span>
     </div>
     <div class="row wrap mono">
       <span class="accent">{current.text}</span>
       <div class="grow"></div>
-      {#if !isService(editor.shop) && !editor.warehouse}
+      {#if !isService(editor.shop) && !editor.warehouse && !editor.dispatch && !editor.ops}
         <span class:cash={previous && previous.stock !== current.stock}>Stock {current.stock}</span>
         <span class:cash={previous && previous.payment !== current.payment}>Paid ${current.payment}</span>
       {/if}

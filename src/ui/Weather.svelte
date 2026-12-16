@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { day } from '../game/content'
+  import { isRaining } from '../game/content'
   import { game } from '../session.svelte'
 
   let { x, y, width, height }: { x: number; y: number; width: number; height: number } = $props()
@@ -7,12 +7,7 @@
   // One local forecast across all windows. Weather never changes earnings or
   // consumes randomness used to generate client requests.
   const w = $derived(game.world)
-  const date = $derived(day(w.minute))
-  const block = $derived(Math.floor((w.minute % 1440) / 360))
-  const wet = $derived(
-    (date === 2 && block < 2) ||
-      (date > 2 && ((Math.imul(date, 16777619) ^ w.seed ^ Math.imul(block, 1103515245)) >>> 0) % 5 === 0),
-  )
+  const wet = $derived(isRaining(w.minute, w.seed))
 </script>
 
 {#if wet}

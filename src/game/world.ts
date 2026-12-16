@@ -1,3 +1,5 @@
+import { validProgram } from './blocks'
+import { generateAgentDraft } from './agentDraft'
 import {
   closeDistrict,
   localShop,
@@ -7,6 +9,17 @@ import {
   shiftLabels,
   testCost,
 } from './community'
+import {
+  advanceDispatch,
+  dispatchIds,
+  handleDispatch,
+  isDispatch,
+  newDispatchState,
+  settleDispatch,
+} from './dispatchCareer'
+import { runDrill } from './drills'
+import { executeCompanyOps, newOps } from './ops'
+import { fulfillAwardedBids, newRival, passBid, settleRivalDay, submitBid } from './rival'
 import { warehouses } from './warehouseCatalog'
 import { advanceFreight, handleFreight, newFreight, settleFreight } from './warehouseCareer'
 import { nextSpotlight, inviteClients } from './expansion'
@@ -21,13 +34,41 @@ import {
   settleLicense,
   royaltyTarget,
 } from './studio'
-import { DAY, agents, day, devices, equipment, keys, money, prices, sale, stamp } from './content'
+import {
+  DAY,
+  agents,
+  day,
+  decorItems,
+  decorSale,
+  devices,
+  equipment,
+  keys,
+  money,
+  prices,
+  sale,
+  stamp,
+} from './content'
+import { copy } from './runtime'
 import { slotFree, shortage, taskName, usage } from './systems'
-import type { Command, Device, Notice, Outcome, Skill, Task, Work, Worker, World } from './types'
+import type { CareerEvent, Command, Device, Notice, Outcome, Skill, Task, Work, Worker, World } from './types'
 export function createWorld(seed = Math.floor(Math.random() * 0x100000000)): World {
   return {
-    schema: 3,
+    schema: 4,
+    company: 'Riverside Workshop',
     intro: true,
+    decor: [],
+    history: [
+      {
+        at: 540,
+        kind: 'milestone',
+        title: 'Opened bedroom workshop',
+        detail: 'Used notebook, $180 savings, and a free Generalist.',
+      },
+    ],
+    drills: [],
+    ops: newOps(),
+    rival: newRival(),
+    dispatch: newDispatchState(),
     freight: newFreight(),
     community: newCommunity(),
     studio: newStudio(),
@@ -49,6 +90,10 @@ export function createWorld(seed = Math.floor(Math.random() * 0x100000000)): Wor
     notices: [{ at: 540, type: 'career', message: 'The bakery and the theater are hiring.' }],
     tutorial: true,
   }
+}
+export function logHistory(w: World, kind: CareerEvent['kind'], title: string, detail: string) {
+  w.history.unshift({ at: w.minute, kind, title, detail })
+  if (w.history.length > 60) w.history.pop()
 }
 const ok = (message = ''): Outcome => ({ ok: true, message })
 const fail = (message: string): Outcome => ({ ok: false, message })
@@ -114,7 +159,9 @@ function bill(w: World) {
     powered.add(host)
   }
   for (const warehouse of warehouses) power(w.freight.sites[warehouse].live?.host)
-  let royalties = settleFreight(w)
+  for (const route of dispatchIds) power(w.dispatch.routes[route].live?.host)
+  if (w.decor.includes('loft')) book(w, -decorItems.loft.daily!, 'Riverside Loft Office · daily rent')
+  let royalties = settleFreight(w) + settleDispatch(w)
   const event = w.studio.spotlight
   let eventPay = 0
   for (const shop of regularShops) {
@@ -212,6 +259,8 @@ function bill(w: World) {
     book(w, -700, 'Weekly internet')
     notice(w, 'Weekly bills paid · $77', 'money')
   }
+  settleRivalDay(w)
+  if (w.ops.enabled) executeCompanyOps(w, false)
   if (w.cash < 0) notice(w, 'Balance overdue. Emergency repairs are available in Jobs.', 'alert')
 }
 export function nextEvent(w: World) {
@@ -219,6 +268,7 @@ export function nextEvent(w: World) {
     day(w.minute) * DAY,
     w.studio.active?.next ?? Infinity,
     w.freight.active ? w.minute + 1 : Infinity,
+    w.dispatch.active ? w.minute + 1 : Infinity,
   )
   for (const t of w.tasks) if (t.status === 'running') next = Math.min(next, t.end)
   return next
@@ -232,6 +282,8 @@ export function advanceTo(w: World, target: number, finishLine = false) {
     for (const t of [...w.tasks]) if (t.status === 'running' && t.end <= w.minute) finish(w, t)
     const onFloor = !!w.freight.active
     if (onFloor) advanceFreight(w)
+    const onDispatch = !!w.dispatch.active
+    if (onDispatch) advanceDispatch(w)
     const review = runWave(w)
     if (review) {
       recordShift(w, review)
@@ -256,8 +308,12 @@ export function advanceTo(w: World, target: number, finishLine = false) {
         if (review.assisted) xp(w, 'Orchestration', 20, 'backup' + shop)
         w.rep++
       }
-      if (beforeGoal && w.income >= 100000)
+      if (review.first) logHistory(w, 'milestone', `Delivered ${venues[shop].name}`, `${name} · ${review.stars}/5★`)
+      if (review.stars >= 4) fulfillAwardedBids(w, shop, review.stars)
+      if (beforeGoal && w.income >= 100000) {
+        logHistory(w, 'milestone', 'Reached $1,000 in contracts', 'Earned across paid software deliveries.')
         notice(w, 'Milestone reached! $1,000 earned in contracts.', 'career')
+      }
       notice(
         w,
         name +
@@ -274,6 +330,7 @@ export function advanceTo(w: World, target: number, finishLine = false) {
     }
     if (w.minute % DAY === 0) bill(w)
     if (onFloor && (!w.freight.active || (w.freight.active.floor.jam && !finishLine))) break
+    if (onDispatch && (!w.dispatch.active || (w.dispatch.active.board.jam && !finishLine))) break
   }
   return ok(w.notices[0] !== before ? w.notices[0]?.message : '')
 }
@@ -282,6 +339,75 @@ export function applyCommand(w: World, c: Command): Outcome {
   switch (c.type) {
     case 'warehouse':
       return handleFreight(w, c)
+    case 'dispatch':
+      return handleDispatch(w, c)
+    case 'renameCompany': {
+      const name = c.name.trim().slice(0, 32)
+      if (!name) return fail('Enter a company name.')
+      w.company = name
+      return ok(`Company renamed to ${name}.`)
+    }
+    case 'buyDecor': {
+      const item = decorItems[c.item]
+      if (!item || w.decor.includes(c.item) || w.cash < item.cost)
+        return fail('Already owned or insufficient cash.')
+      book(w, -item.cost, item.name)
+      w.decor.push(c.item)
+      logHistory(w, 'upgrade', `Installed ${item.name}`, `${money(item.cost)}${item.daily ? ' · $25/day lease' : ''}.`)
+      return ok(`${item.name} added to your workspace.`)
+    }
+    case 'sellDecor': {
+      const item = decorItems[c.item]
+      if (!item || !w.decor.includes(c.item)) return fail('Not installed.')
+      if (c.item === 'loft') {
+        const nextDecor = w.decor.filter((d) => d !== 'loft')
+        for (const d of ['server', 'rack'] as const) {
+          if (!w.owned.includes(d)) continue
+          const u = usage(w, d)
+          const raw = devices[d]
+          if (u.ram > raw.ram || u.slots > raw.slots)
+            return fail(`Move apps off ${raw.name} first so usage fits without loft cooling.`)
+        }
+        w.decor = nextDecor
+        logHistory(w, 'upgrade', 'Closed Riverside Loft lease', 'Moved operations back to home workspace.')
+        return ok('Loft lease ended. Daily rent stopped.')
+      }
+      w.decor = w.decor.filter((d) => d !== c.item)
+      book(w, decorSale(c.item), 'Sold ' + item.name)
+      return ok(`${item.name} sold.`)
+    }
+    case 'runDrill':
+      return runDrill(w, c.id, c.program)
+    case 'ops': {
+      if (c.action === 'save') {
+        if (!c.program || !validProgram(c.program))
+          return fail('Use up to 64 blocks and 5 levels of nesting.')
+        w.ops.program = copy(c.program)
+        return ok('Company Ops script saved.')
+      }
+      if (c.action === 'toggle') {
+        w.ops.enabled = !w.ops.enabled
+        return ok(w.ops.enabled ? 'Company Ops enabled at midnight.' : 'Company Ops paused.')
+      }
+      const dry = c.action === 'dryRun'
+      const run = executeCompanyOps(w, dry)
+      return ok(run.error ? run.error : (dry ? 'Dry run · ' : 'Applied · ') + run.summary)
+    }
+    case 'bid':
+      return submitBid(w, c.id, c.discount)
+    case 'passBid':
+      return passBid(w, c.id)
+    case 'agentDraft': {
+      const cost = w.skills.Orchestration >= 40 ? 4 : 6
+      if (!w.plans.includes('pro') || !slotFree(w, 'pro') || w.credits.pro < cost)
+        return fail(`Implementer needs a free slot and ${cost} credits.`)
+      const target = c.shop
+      const { program, note } = generateAgentDraft(target)
+      w.credits.pro -= cost
+      if (isDispatch(target)) w.dispatch.routes[target].draft = program
+      else w.studio.apps[target].draft = program
+      return ok(note)
+    }
     case 'reviewDraft': {
       if (!localShop(c.shop) || !unlocked(w, c.shop)) return fail('Choose an available client first.')
       if (c.regularOnly) {
@@ -370,6 +496,7 @@ export function applyCommand(w: World, c: Command): Outcome {
         return fail('Already owned or insufficient cash.')
       book(w, -equipment[c.item].cost, equipment[c.item].name)
       w.owned.push(c.item)
+      logHistory(w, 'upgrade', `Bought ${equipment[c.item].name}`, money(equipment[c.item].cost))
       return ok('Installed ' + equipment[c.item].name + '.')
     case 'sell': {
       const d = c.item === 'ram' ? 'notebook' : c.item

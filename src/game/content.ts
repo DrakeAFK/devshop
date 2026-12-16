@@ -1,4 +1,4 @@
-import type { Agent, Device, Item, Skill } from './types'
+import type { Agent, DecorItem, Device, Item, Skill } from './types'
 
 export const keys = <T extends string>(o: Partial<Record<T, unknown>>) => Object.keys(o) as T[]
 export const money = (n: number) =>
@@ -49,10 +49,37 @@ export const devices: Record<Device, { name: string; cost: number; ram: number; 
 }
 export const equipment = { ...devices, ram: { name: 'Notebook RAM · +4 GB', cost: 14000 } }
 export const sale = (item: Item) => equipment[item].cost / 2
+
+export const decorItems: Record<
+  DecorItem,
+  { name: string; cost: number; daily?: number; note: string }
+> = {
+  plant: { name: 'Desk Fern', cost: 4500, note: 'A potted fern beside your lamp.' },
+  lamp: { name: 'Warm Bias Light', cost: 9500, note: 'Warm rail lighting and tactile keycaps.' },
+  espresso: { name: 'Espresso Machine', cost: 16500, note: 'Fresh espresso on the corner bench.' },
+  monitors: { name: 'Telemetry Display', cost: 28000, note: 'Dedicated second monitor for live metrics.' },
+  loft: {
+    name: 'Riverside Loft Office',
+    cost: 48000,
+    daily: 2500,
+    note: 'Brick studio loft overlooking the tracks. Adds +2 CPU slots & +8 GB cooling headroom per server · $25/day rent.',
+  },
+}
+export const decorSale = (item: DecorItem) => (decorItems[item].daily ? 0 : decorItems[item].cost / 2)
+
+export function isRaining(minute: number, seed: number) {
+  const date = day(minute)
+  const block = Math.floor((minute % DAY) / 360)
+  return (
+    (date === 2 && block < 2) ||
+    (date > 2 && ((Math.imul(date, 16777619) ^ seed ^ Math.imul(block, 1103515245)) >>> 0) % 5 === 0)
+  )
+}
+
 export const skills: Record<Skill, string> = {
-  Web: 'Rent cloud capacity for $4 per slot instead of $5.',
-  Data: 'Test a full regular shift for free. See code problems first in the shift history.',
-  Operations: 'Waive power for the first device hosting your Studio apps.',
-  Orchestration: 'All agents rescue requests for one credit each.',
-  Business: 'Earn $45 for emergency repairs.',
+  Web: 'Rent cloud capacity for $4 per slot instead of $5. Master compound routing & checkout logic.',
+  Data: 'Test a full regular shift for free and sort code bugs first. Master modulo & helper routines.',
+  Operations: 'Waive power for your first host machine and master automated Midnight Company Ops.',
+  Orchestration: 'All agents rescue requests for 1 credit and unlock Implementer block drafting.',
+  Business: 'Earn $45 on emergency callouts and sharpen competitive bidding against Westbridge.',
 }

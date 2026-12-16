@@ -670,6 +670,9 @@
           {r.throughput}/hour · {r.average} min average · {r.wrong} misroutes · {r.blocked} min blocked
         </small>
         <small>
+          {r.avgCycles} ops/scan · Bay idle A {r.idleTicks.A}m · B {r.idleTicks.B}m · C {r.idleTicks.C}m
+        </small>
+        <small>
           Line revenue {money(r.gross)} − costs {money(r.cost)} = {money(r.profit)} operating profit
         </small>
         <small>Agent clears {result.rescues} · Live patches {result.patches}</small>

@@ -13,6 +13,8 @@
     recommended,
   } from '../game/studio'
   import WarehouseJobs from './WarehouseJobs.svelte'
+  import DispatchJobs from './DispatchJobs.svelte'
+  import { evaluateBid, targetTitle } from '../game/rival'
   import { supportOffer } from '../game/community'
   import ReturnJob from './ReturnJob.svelte'
   import Spotlight from './Spotlight.svelte'
@@ -22,7 +24,7 @@
   let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
   let relationships = $derived(regularShops.filter((s) => s !== 'theater' && w.studio.apps[s].license))
   let current = $derived(w.studio.active)
-  let busy = $derived(!!current || !!w.freight.active)
+  let busy = $derived(!!current || !!w.freight.active || !!w.dispatch.active)
   let next = $derived(recommended(w, w.studio.reviews[0]?.shop))
   let gig = $derived(w.tasks.find((t) => t.work.type === 'gig'))
 </script>
@@ -48,6 +50,59 @@
     </p>
   {/if}
   <WarehouseJobs />
+  <DispatchJobs />
+  {#if w.rival.bids.length || w.rival.awarded.length}
+    <section>
+      <div class="sectionTitle row wrap">
+        <h2>Competitive bids · Westbridge Systems</h2>
+        <span class="meta">Delivered {w.rival.lost} · Westbridge {w.rival.won}</span>
+      </div>
+      {#each w.rival.awarded as c}
+        <div class="line row between wrap opportunity">
+          <div class="grow">
+            <div class="row wrap">
+              <b>{c.client} · {c.title}</b>
+              <span class="cash">Awarded · due Day {c.dueDay}</span>
+            </div>
+            <small>
+              Deliver a 4★ shift on <b>{targetTitle(c.target)}</b> in Studio to collect {money(c.payout)}.
+            </small>
+          </div>
+          <button class="primary" disabled={busy} onclick={() => game.open(c.target, 'practice')}>
+            Open in Studio <ArrowRight size={15} />
+          </button>
+        </div>
+      {/each}
+      {#each w.rival.bids as bid}
+        {@const standard = evaluateBid(w, bid, 0)}
+        <div class="line row wrap opportunity">
+          <div class="grow">
+            <div class="row wrap">
+              <b>{bid.client} · {bid.title}</b>
+              {#if bid.takeover}<span class="gold">Westbridge incident</span>{/if}
+            </div>
+            <small>{bid.detail}</small>
+            <small class="relation">
+              Westbridge quoted {money(bid.rivalFee)} (Trust {bid.rivalTrust}/5) · Requires 4★ on {targetTitle(bid.target)} · Expires Day {bid.expiresDay}
+            </small>
+            <small class:cash={standard.willWin} class:gold={!standard.willWin}>{standard.reason}</small>
+          </div>
+          <div class="row wrap">
+            {#each [-15, 0, 15] as discount}
+              {@const est = evaluateBid(w, bid, discount)}
+              <button
+                class:primary={est.willWin && discount === 0}
+                onclick={() => game.send({ type: 'bid', id: bid.id, discount })}
+              >
+                {discount < 0 ? '−15%' : discount > 0 ? '+15%' : 'Bid'} {money(est.playerPrice)} ({est.willWin ? 'Wins' : `${est.margin} pts`})
+              </button>
+            {/each}
+            <button class="plain" onclick={() => game.send({ type: 'passBid', id: bid.id })}>Pass</button>
+          </div>
+        </div>
+      {/each}
+    </section>
+  {/if}
   <Spotlight />
   {#if updates.length}
     <section class="pad">

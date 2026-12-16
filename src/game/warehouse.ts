@@ -51,6 +51,7 @@ export interface Scan {
   sensors: Record<Sensor, number>
   memory: number
   vars?: Record<string, number>
+  cycles?: number
   error?: string
   trace: Frame[]
 }
@@ -107,6 +108,8 @@ export interface Score {
   note: string
   average: number
   throughput: number
+  avgCycles: number
+  idleTicks: Record<Bay, number>
 }
 
 // The floor drawing and simulation share these cell coordinates. The loading conveyors
@@ -273,7 +276,16 @@ function scan(f: Floor, program: Program, p?: Parcel) {
     }
     return
   }
-  const s: Scan = { tick: f.tick, sensors, trace, route, error, memory: input.memory, vars: input.vars }
+  const s: Scan = {
+    tick: f.tick,
+    sensors,
+    trace,
+    cycles: run.cycles,
+    route,
+    error,
+    memory: input.memory,
+    vars: input.vars,
+  }
   p.scans.push(s)
   f.traceSize += JSON.stringify(trace).length
   // Keep complete recent traces, even for very long loops. Route decisions and
@@ -489,6 +501,12 @@ export function scoreFloor(f: Floor): Score {
                   : f.done
                     ? 'All shipments on time. Compare processing time and profit with your last run.'
                     : s.queueA + s.queueB + s.queueC + ' packages headed for the docks.'
+  const allScans = f.parcels.flatMap((p) => p.scans)
+  const avgCycles = allScans.length
+    ? Math.round(
+        (allScans.reduce((n, sc) => n + (sc.cycles ?? sc.trace.length), 0) * 10) / allScans.length,
+      ) / 10
+    : 0
   return {
     total,
     loads: {
@@ -509,6 +527,8 @@ export function scoreFloor(f: Floor): Score {
     note,
     throughput,
     average,
+    avgCycles,
+    idleTicks: { ...f.idle },
   }
 }
 
@@ -615,6 +635,7 @@ export function validFloor(f: Floor): boolean {
         scans.has(s.tick) ||
         !validVars(s.vars) ||
         !integer(s.memory, -1_000_000) ||
+        (s.cycles !== undefined && !integer(s.cycles, 0, 128)) ||
         (s.route !== undefined && s.route !== 'hold' && !bays.includes(s.route)) ||
         !s.sensors ||
         !sensors.every((key) => Number.isSafeInteger(s.sensors[key]))

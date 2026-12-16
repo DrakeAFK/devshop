@@ -1,4 +1,10 @@
 import { validCommunity, validShift } from './community'
+import { dispatchIds, validDispatchBoard } from './dispatch'
+import { dispatchGearList, dispatchScenarios } from './dispatchCareer'
+import { drills } from './drills'
+import { validOps } from './ops'
+import { validRival } from './rival'
+import { deviceCapacity } from './systems'
 import { validFloor, scenarios, bays } from './warehouse'
 import { warehouses, isWarehouse } from './warehouseCatalog'
 import { validGear, type RecordRun } from './warehouseCareer'
@@ -6,7 +12,7 @@ import { validPolicy } from './expansion'
 import { isNamed, validProgram, type Ticket, type Counter } from './blocks'
 import { isService } from './services'
 import { shops, forecast, type Review, type Receipt } from './studio'
-import { agents, devices, equipment, keys, prices, skills } from './content'
+import { agents, decorItems, devices, equipment, keys, prices, skills } from './content'
 import type { World } from './types'
 // Catch incomplete writes and accidental edits. This is a checksum, not authentication.
 function checksum(value: string) {
@@ -78,7 +84,31 @@ export function deserialize(text: string): World {
   ensure(text.length < 8_000_000)
   const data = JSON.parse(text)
   const w: World = data.world
-  ensure(w.schema === 3 && typeof w.intro === 'boolean' && checksum(JSON.stringify(w)) === data.checksum)
+  ensure(w.schema === 4 && typeof w.intro === 'boolean' && checksum(JSON.stringify(w)) === data.checksum)
+  ensure(typeof w.company === 'string' && w.company.length > 0 && w.company.length <= 32)
+  ensure(
+    Array.isArray(w.decor) &&
+      new Set(w.decor).size === w.decor.length &&
+      w.decor.every((d) => Object.hasOwn(decorItems, d)),
+  )
+  ensure(
+    Array.isArray(w.history) &&
+      w.history.length <= 60 &&
+      w.history.every(
+        (h) =>
+          integer(h.at) &&
+          ['milestone', 'deal', 'incident', 'upgrade'].includes(h.kind) &&
+          typeof h.title === 'string' &&
+          typeof h.detail === 'string',
+      ),
+  )
+  ensure(
+    Array.isArray(w.drills) &&
+      new Set(w.drills).size === w.drills.length &&
+      w.drills.every((id) => drills.some((d) => d.id === id)),
+  )
+  ensure(validOps(w.ops) && validProgram(w.ops.program))
+  ensure(validRival(w.rival))
   ensure([w.minute, w.cash, w.income, w.rep, w.seed, w.sequence].every(integer) && w.minute >= 0)
   ensure(
     [0, 1, 4, 16].includes(w.speed) &&
@@ -175,10 +205,10 @@ export function deserialize(text: string): World {
               ? forecast(shop, true).peak
               : l.host === 'cloud'
                 ? 100
-                : Math.min(
-                    devices[l.host].ram - 1 + (l.host === 'notebook' && w.owned.includes('ram') ? 4 : 0),
-                    devices[l.host].slots * 3,
-                  )),
+                : (() => {
+                    const cap = deviceCapacity(w, l.host)
+                    return Math.min(cap.maxRam - 1, cap.maxSlots * 3)
+                  })()),
       )
     }
     ensure(
@@ -222,6 +252,7 @@ export function deserialize(text: string): World {
     const a = freight.active
     ensure(
       !b &&
+        !w.dispatch.active &&
         isWarehouse(a.shop) &&
         validFloor(a.floor) &&
         a.floor.shop === a.shop &&
@@ -300,6 +331,52 @@ export function deserialize(text: string): World {
           integer(l.net) &&
           nonnegative(l.days) &&
           (!l.last || validRecord(l.last)),
+      )
+  }
+  const dispatch = w.dispatch
+  ensure(!!dispatch && !!dispatch.routes)
+  if (dispatch.last) ensure(validDispatchBoard(dispatch.last) && dispatch.last.done)
+  if (dispatch.active) {
+    const da = dispatch.active
+    ensure(
+      !b &&
+        !freight.active &&
+        dispatchIds.includes(da.shop) &&
+        validDispatchBoard(da.board) &&
+        da.board.shop === da.shop &&
+        !da.board.done &&
+        da.lanes === da.board.lanes &&
+        validProgram(da.program) &&
+        (da.rig === 'cloud' || ownedDevice(da.rig)) &&
+        (!da.agent || w.plans.includes(da.agent)) &&
+        [da.cost, da.fee].every(nonnegative),
+    )
+  }
+  for (const id of dispatchIds) {
+    const site = dispatch.routes[id]
+    ensure(
+      !!site &&
+        validProgram(site.draft) &&
+        (!site.accepted || validProgram(site.accepted)) &&
+        integer(site.bestStars) &&
+        site.bestStars >= 0 &&
+        site.bestStars <= 5 &&
+        Array.isArray(site.owned) &&
+        site.owned.every((g) => dispatchGearList.includes(g)) &&
+        typeof site.bonusPaid === 'boolean' &&
+        nonnegative(site.wins) &&
+        nonnegative(site.coverDay),
+    )
+    if (site.live)
+      ensure(
+        site.accepted &&
+          validProgram(site.live.program) &&
+          site.live.gear.every((g) => site.owned.includes(g)) &&
+          site.live.lanes > 0 &&
+          site.live.lanes <= dispatchScenarios[id].peak &&
+          (site.live.host === 'cloud' || site.live.host === 'client' || ownedDevice(site.live.host)) &&
+          integer(site.live.net) &&
+          nonnegative(site.live.days),
       )
   }
   w.speed = 0

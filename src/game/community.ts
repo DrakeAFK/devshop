@@ -1,4 +1,5 @@
 import { day, money } from './content'
+import { dispatchIds } from './dispatch'
 import { workingPolicy } from './expansion'
 import { forecast, regularShops, royaltyTarget, serveGroup, venues } from './studio'
 import { warehouses } from './warehouseCatalog'
@@ -62,9 +63,16 @@ export function milestones(w: World) {
     },
     {
       title: 'Automation specialist',
-      goal: 'Earn an efficiency bonus on every line at North Dock.',
-      progress: lines / warehouses.length,
-      value: lines + ' / ' + warehouses.length + ' lines',
+      goal: 'Earn efficiency bonuses across North Dock warehouse and dispatch lines.',
+      progress:
+        (lines + dispatchIds.filter((id) => w.dispatch.routes[id].bonusPaid).length) /
+        (warehouses.length + dispatchIds.length),
+      value:
+        lines +
+        dispatchIds.filter((id) => w.dispatch.routes[id].bonusPaid).length +
+        ' / ' +
+        (warehouses.length + dispatchIds.length) +
+        ' lines',
     },
     {
       title: 'Product developer',
@@ -227,9 +235,11 @@ export function extraDemand(w: World, s: Shop) {
   if (s === 'inbox' || !localShop(s)) return 0
   let extra = Number(grown(w, s))
   if (s === 'C01' && w.community.firstRoute) extra++
+  if (s === 'C01' && w.dispatch.routes.morningRun.accepted) extra++
   if (s === 'theater' && grown(w, 'C01')) extra++
   if (s === 'C04' && grown(w, 'theater')) extra++
   if (s === 'C05' && grown(w, 'C04')) extra++
+  if (s === 'C05' && w.dispatch.routes.harborHaul.accepted) extra++
   return extra
 }
 
@@ -301,6 +311,20 @@ export function closeDistrict(w: World) {
       'That sorter you fixed is clearing space on the morning truck. Mara’s taking orders from across town now. Expect one extra customer per group at the bakery.',
     )
     notes.push('North Dock Logistics now carries Maple Street orders.')
+  }
+  if (
+    !w.awards.includes('branch2') &&
+    w.community.clients.C01.sales >= 75 &&
+    w.community.firstRoute
+  ) {
+    w.awards.push('branch2')
+    write(
+      w,
+      'C01',
+      'Second counter by the harbor',
+      'We opened a weekend pastry counter near North Dock! Morning crates go straight through your routes now. — Mara',
+    )
+    notes.push('Maple Street Bakery opened a weekend counter at North Dock.')
   }
   return notes
 }

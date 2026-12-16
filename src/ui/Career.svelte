@@ -1,6 +1,18 @@
 <script lang="ts">
   import { game } from '../session.svelte'
-  import { keys, agents, devices, money, equipment, stamp, sale, skills, day } from '../game/content'
+  import {
+    keys,
+    agents,
+    decorItems,
+    decorSale,
+    devices,
+    money,
+    equipment,
+    stamp,
+    sale,
+    skills,
+    day,
+  } from '../game/content'
   import { venues, forecast, hosting } from '../game/studio'
   import { workingPolicy } from '../game/expansion'
   import { isWarehouse } from '../game/warehouseCatalog'
@@ -16,11 +28,16 @@
     Cloud,
     Star,
     GraduationCap,
+    Sparkles,
+    Building2,
+    History,
   } from '@lucide/svelte'
   import Queue from './Queue.svelte'
+  import Drills from './Drills.svelte'
   let w = $derived(game.world)
   let dailyAgents = $derived(w.plans.reduce((n, a) => n + agents[a].cost, 0))
-  let weekly = $derived(7700 + 7 * dailyAgents)
+  let loftDaily = $derived(w.decor.includes('loft') ? (decorItems.loft.daily ?? 0) : 0)
+  let weekly = $derived(7700 + 7 * (dailyAgents + loftDaily))
   let bills = $derived(Math.floor((day(w.minute) - 1) / 7) * 7 + 8)
   let comparing = $derived(
     !w.studio.active && !w.freight.active && (game.entry === 'shift' || game.entry === 'rush'),
@@ -55,7 +72,7 @@
     <h1>{game.view}</h1>
     {#if game.view === 'Market'}
       <div class="row segmented">
-        {#each ['Equipment', 'Agents', 'Hosting'] as t}<button
+        {#each ['Equipment', 'Workspace', 'Agents', 'Hosting'] as t}<button
             class:chosen={tab === t}
             onclick={() => (tab = t)}
           >
@@ -150,6 +167,62 @@
       <p>
         One-time purchases. Each device reserves 1 GB for the system. Self-hosting shares RAM and CPU slots
         with local development. Resale pays 50%.
+      </p>
+    {:else if tab === 'Workspace'}
+      <section>
+        {#each keys(decorItems) as item}
+          {@const product = decorItems[item]}
+          {@const owned = w.decor.includes(item)}
+          {@const left = w.cash - product.cost}
+          <div class="line shop row wrap">
+            <span class="badge">
+              {#if item === 'loft'}<Building2 />{:else}<Sparkles />{/if}
+            </span>
+            <div class="grow">
+              <h3>
+                {product.name}{product.daily ? ` · ${money(product.daily)}/day` : ''}
+              </h3>
+              <small>{product.note}</small>
+              {#if !owned}
+                <small class:gold={left >= 0 && left < weekly}>
+                  {left < 0
+                    ? money(-left) + ' short'
+                    : money(left) +
+                      ' left after purchase' +
+                      (left < weekly ? ' · tight against upcoming weekly bills' : '')}
+                </small>
+              {/if}
+            </div>
+            {#if owned}
+              <button
+                onclick={() => {
+                  if (
+                    confirm(
+                      item === 'loft'
+                        ? 'End Riverside Loft lease and move back to your bedroom?'
+                        : 'Sell ' + product.name + ' for ' + money(decorSale(item)) + '?',
+                    )
+                  )
+                    game.send({ type: 'sellDecor', item })
+                }}
+              >
+                {item === 'loft' ? 'End lease' : `Sell · ${money(decorSale(item))}`}
+              </button>
+            {:else}
+              <button
+                class="primary"
+                disabled={w.cash < product.cost}
+                onclick={() => game.send({ type: 'buyDecor', item })}
+              >
+                {item === 'loft' ? 'Lease' : 'Buy'} · {money(product.cost)}
+              </button>
+            {/if}
+          </div>
+        {/each}
+      </section>
+      <p>
+        Personal desk gear makes the workshop yours. Renting the Riverside Loft Office is optional and adds +2
+        CPU slots and +8 GB cooling headroom on your servers in exchange for $25/day rent.
       </p>
     {:else if tab === 'Agents'}
       <section>
@@ -272,7 +345,8 @@
         {/each}
       </div>
     </section>
-    <p>Learn by doing paid work, or study each lesson once for 20 XP. New abilities open at 40 XP.</p>
+    <Drills />
+    <p>Learn by doing paid work, pass engineering drills above, or study each lesson once for 20 XP.</p>
     <section>
       {#each keys(skills) as skill}
         {@const xp = w.skills[skill]}
@@ -299,6 +373,21 @@
         </div>
       {/each}
     </section>
+    {#if w.history.length}
+      <section class="pad">
+        <h2><History size={17} /> {w.company} chronicle</h2>
+        <small>Milestones, acquisitions, and turning points from this career.</small>
+        {#each w.history.slice(0, 18) as ev}
+          <div class="line row wrap">
+            <span class="meta">{stamp(ev.at)}</span>
+            <div class="grow">
+              <b>{ev.title}</b>
+              <small>{ev.detail}</small>
+            </div>
+          </div>
+        {/each}
+      </section>
+    {/if}
   {/if}
 </div>
 

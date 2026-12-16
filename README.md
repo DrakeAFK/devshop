@@ -19,10 +19,10 @@ For a phone on the same Wi-Fi, use `npm run dev -- --host` and open Vite’s Net
 
 ## Start a career
 
-This playtest starts a fresh career. Earlier saves stay in their original browser database. Only schema 3 JSON exports load in this version.
+This build uses schema 4 in IndexedDB `devshop-v4`. Earlier saves remain untouched in their prior browser databases. Always opens to **Workspace** unless `#studio` is appended to the URL.
 
-- **Maple Street Bakery** opens on a real practice order. Two $4 boxes just cost the customer $4. Inspect the highlighted Charge block, try another value and watch the receipt. **Watch run** steps through the recorded decisions. The first perfect shift pays $95.
-- **Studio** lets you drag blocks or tap a plus to insert above a block. Tap a grip and then a gap to move a stack. Library saves reusable copies. Try bringing the bakery checkout to bike rentals and adding a return script. Undo reverses edits in the current session.
+- **Maple Street Bakery** starts on your job board in **Workspace**. Two $4 boxes just cost the customer $4. Inspect the highlighted Charge block, try another value and watch the receipt. **Watch run** steps through the recorded decisions (with instruction cycle counts). The first perfect shift pays $95.
+- **Studio** lets you drag blocks or tap a plus to insert above a block. Tap a grip and then a gap to move a stack. Use `+ and/or` for compound conditions, `%` modulo in Calculate, and the optional **Helper (`fn`) + Call helper** subroutine tab for reusable logic. Library saves reusable stacks. When an **Implementer** plan is active, you can ask them for an editable starting draft to inspect and debug. Undo reverses edits in the current session.
 - **Paid shifts** run six groups through your program. At the first miss, inspect the receipt, replay the original input and publish a fix for the remaining customers. Earn 4★ to deliver. Errors and overflow reduce pay. The first successful rush at the bakery pays up to $48. Cloud for that rush costs $30 before the Web perk.
 - **Practice** costs no money or game time. A shift rental is charged upfront and ends at close, even on failure. Delivery pays once. Retesting a delivered release can certify changes without a new development fee. Live traffic brings separate support work and expansion requests.
 - **Hosting** is optional. Publish an accepted release on the client’s computer, rent cloud capacity nightly or reserve space on a machine you own. Operations shows forecasts, allows changes and advances to midnight. A new delivery leaves the installed release running until you publish.
@@ -42,6 +42,12 @@ The scanner runs the parcel script. The first **Send** chooses a route or holds 
 Use **Setup** to test a computer, staging rails, a laser scanner or powered lifts for free. Upgrades can be rented per run or bought per line. A faster scanner can overload a slow lift. Use **Compare** to run two programs against the same load and hardware without intervention. Save up to six snapshots per line. A Reviewer can find a difficult shipment among the next seven nights.
 
 Line profit belongs to North Dock. You earn the quoted fee and any efficiency bonus at 4★ or better. Publish for a share of nightly profit. On the two larger lines, beat Westbridge Systems on three 4★ nights to raise the share by two percentage points. Operations shows previous results. A missed shipment can become paid recovery work.
+
+## Riverside Delivery Dispatch & Internal Tools
+
+- **Delivery Dispatch (`Jobs → Riverside Delivery Dispatch`)** puts your visual blocks in charge of two vans and an express bike courier across Riverside’s three zones (**Morning Bakery & Café Run** and **Harbor Freight Dispatch**). Balance Van 1’s 12 kg limit against Van 2’s 28 kg capacity, stage (`Hold`) compatible stops to batch trips and save fuel, rent or buy **Cargo Racks**, **Route Optimizer**, and **Hybrid Vans**, compare head-to-head against **Westbridge Dispatch**, and publish for a share of nightly route profit.
+- **Internal Tools (`Operations → Company Ops` or `Studio → Company Ops`)** lets you optionally automate your own business using the exact same visual block VM. Read live company sensors (`cash`, `dailyBurn`, `cloudBill`, `freeSlots`, `maintenanceDue`, `marketTomorrow`), run a **Dry run (plan)** to preview trace & cloud savings, apply once, or enable automatic execution at midnight.
+- **Workspace, Career & Westbridge Systems:** Name your company on Workspace, keep your original Day 1 notebook visible when you upgrade, customize your bench in **Market → Workspace** (desk fern, bias light, espresso machine, telemetry display, or lease the **Riverside Loft Office** for +2 server CPU slots & +8 GB cooling headroom at $25/day rent), toggle procedural Web Audio workshop ambience in the header, pass **Engineering Drills** in **Skills** for instant +40 XP, and compete transparently against **Westbridge Systems** on local bids that pay out when you deliver 4★ software in Studio.
 
 ## Life in Riverside
 

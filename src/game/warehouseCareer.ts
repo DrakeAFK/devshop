@@ -24,7 +24,8 @@ import { day, devices, money, keys } from './content'
 import { copy } from './runtime'
 import { slotFree, usage } from './systems'
 import { hosting, type LicenseHost, type Rig } from './studio'
-import { book, notice, xp } from './world'
+import { book, logHistory, notice, xp } from './world'
+import { fulfillAwardedBids } from './rival'
 export { isWarehouse, warehouses }
 export const gearPrices: Record<Gear, { buy: number; rent: number }> = {
   buffer: { buy: 9000, rent: 1000 },
@@ -304,6 +305,7 @@ export function advanceFreight(w: World) {
       w.rep++
       xp(w, 'Operations', 30, 'warehouse-' + shop)
       if (b.rescues) xp(w, 'Orchestration', 20, 'dispatch-' + shop)
+      logHistory(w, 'milestone', `Certified ${warehouseTitles[shop]}`, `Delivered North Dock sorting line (${score.onTime}/${score.total} on time).`)
     }
     app.accepted = copy(program)
     app.deliveredAt ??= w.minute
@@ -313,7 +315,9 @@ export function advanceFreight(w: World) {
       w.rep++
       site.bonusPaid = true
       xp(w, 'Data', 20, 'optimize-' + shop)
+      logHistory(w, 'upgrade', `Efficiency bonus · ${warehouseTitles[shop]}`, `Cleared $${(score.profit / 100).toFixed(0)} line profit.`)
     }
+    fulfillAwardedBids(w, shop, score.stars)
   }
   app.shifts++
   app.version = copy(program)
