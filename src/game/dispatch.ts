@@ -1,6 +1,10 @@
 import {
+  dispatchRoutes,
   dispatchSensors,
+  type Block,
   executeBlocks,
+  validRegisters,
+  validTrace,
   type DispatchRoute,
   type DispatchSensor,
   type Frame,
@@ -26,6 +30,8 @@ export const dispatchScenarios: Record<
     terms: string
     goal: string
     minimum: number
+    efficiency: number
+    courierLimit: number
     peak: number
     count: number
     duration: number
@@ -35,10 +41,14 @@ export const dispatchScenarios: Record<
 > = {
   morningRun: {
     title: 'Morning Bakery & Café Run',
-    brief: 'Hot pastry boxes from Maple Street Bakery & café stands. Keep vans moving without wasting half-empty trips.',
-    terms: 'Zone 1 (3m), Zone 2 (5m), Zone 3 (7m). Van 1 holds 12 kg (fast). Van 2 holds 28 kg (batch stops). Courier ($6.50) rescues rush.',
-    goal: 'Deliver 18/24 on time and clear $150 route profit.',
-    minimum: 15000,
+    brief:
+      'Hot pastry boxes from Maple Street Bakery & café stands. Keep vans moving without wasting half-empty trips.',
+    terms:
+      'Zone 1 (3m), Zone 2 (5m), Zone 3 (7m). Van 1 holds 12 kg (fast). Van 2 holds 28 kg (batch stops). Reserve bike couriers for rush orders.',
+    goal: 'Deliver 18/24 on time, including 4/6 rush, and earn $240 route profit.',
+    minimum: 24000,
+    efficiency: 34500,
+    courierLimit: 6,
     peak: 4,
     count: 24,
     duration: 110,
@@ -48,9 +58,12 @@ export const dispatchScenarios: Record<
   harborHaul: {
     title: 'Harbor Freight Dispatch',
     brief: 'Heavy supply crates from North Dock mixed with urgent downtown drops. Van 1 tops out at 12 kg.',
-    terms: 'Route >12 kg to Van 2 (or upgrade racks). Batch nearby stops on Van 2; protect Van 1 & Courier for urgent orders.',
-    goal: 'Deliver 26/34 on time (7/10 rush) and clear $260 route profit.',
-    minimum: 26000,
+    terms:
+      'Route >12 kg to Van 2 (or upgrade racks). Batch nearby stops on Van 2; protect Van 1 & Courier for urgent orders.',
+    goal: 'Deliver 26/34 on time (7/10 rush) and earn $360 route profit.',
+    minimum: 36000,
+    efficiency: 50000,
+    courierLimit: 10,
     peak: 6,
     count: 34,
     duration: 140,
@@ -115,6 +128,7 @@ export interface DispatchBoard {
   courierCost: number
   gross: number
   stall: number
+  traceSize?: number
   timer?: { tick: number; trace: Frame[]; error?: string }
 }
 
@@ -146,7 +160,13 @@ export function vanCapacity(van: 'van1' | 'van2', gear: DispatchGear[]) {
   return (van === 'van1' ? 12 : 28) + extra
 }
 
-function tripTimes(van: 'van1' | 'van2', maxZone: number, stops: number, gear: DispatchGear[], lanes: number) {
+function tripTimes(
+  van: 'van1' | 'van2',
+  maxZone: number,
+  stops: number,
+  gear: DispatchGear[],
+  lanes: number,
+) {
   const dist = zoneDist[maxZone] ?? 3
   const baseOut = van === 'van1' ? dist + stops : dist + 2 + stops
   const baseTotal = van === 'van1' ? dist * 2 + stops : dist * 2 + 3 + stops
@@ -187,8 +207,9 @@ export function newDispatchBoard(
   for (let i = 0; i < spec.count; i++) {
     const gap = i === 0 ? 0 : 2 + Math.floor(next() * 3)
     t = Math.min(spec.duration - 28, t + gap)
-    const urgent = shop === 'harborHaul' ? i % 3 === 1 && orders.filter((o) => o.urgent).length < 10 : i % 4 === 2
-    const zone = ((i + Math.floor(next() * 3)) % 3) + 1 as 1 | 2 | 3
+    const urgent =
+      shop === 'harborHaul' ? i % 3 === 1 && orders.filter((o) => o.urgent).length < 10 : i % 4 === 2
+    const zone = (((i + Math.floor(next() * 3)) % 3) + 1) as 1 | 2 | 3
     const weight =
       shop === 'morningRun'
         ? 3 + Math.floor(next() * 8)
@@ -231,10 +252,14 @@ export function newDispatchBoard(
     courierCost: 0,
     gross: 0,
     stall: 0,
+    traceSize: 0,
   }
 }
 
-export function getDispatchSensors(board: DispatchBoard, order?: DeliveryOrder): Record<DispatchSensor, number> {
+export function getDispatchSensors(
+  board: DispatchBoard,
+  order?: DeliveryOrder,
+): Record<DispatchSensor, number> {
   const v1 = board.vans.van1
   const v2 = board.vans.van2
   const staged = board.orders.filter((o) => o.status === 'staged').length
@@ -250,6 +275,7 @@ export function getDispatchSensors(board: DispatchBoard, order?: DeliveryOrder):
     van1Zone: v1.zone,
     van2Zone: v2.zone,
     queued: staged,
+    courierLeft: courierLeft(board),
     clock: board.tick,
   }
 }
@@ -272,7 +298,8 @@ function sendVan(board: DispatchBoard, vanId: 'van1' | 'van2', lead: DeliveryOrd
     if (!compatibleZone) continue
     const nextMaxZone = Math.max(lead.zone, ...batch.map((o) => o.zone), c.zone)
     const nextTimes = tripTimes(vanId, nextMaxZone, batch.length + 1, board.gear, board.lanes)
-    if (lead.urgent && board.tick + nextTimes.outbound > lead.due + 2) continue
+    const drop = board.tick + nextTimes.outbound
+    if (batch.some((o) => o.urgent && drop > o.due) || (c.urgent && drop > c.due)) continue
     batch.push(c)
     load += c.weight
   }
@@ -297,7 +324,25 @@ function sendVan(board: DispatchBoard, vanId: 'van1' | 'van2', lead: DeliveryOrd
   }
 }
 
-function evaluateOrder(board: DispatchBoard, order: DeliveryOrder, program: Program, allowAutoStage = true) {
+export const courierRate = 650
+export const overflowRate = 2250
+export const courierLeft = (board: DispatchBoard) =>
+  Math.max(0, dispatchScenarios[board.shop].courierLimit - board.courierTrips)
+
+function sendCourier(board: DispatchBoard, order: DeliveryOrder) {
+  order.status = 'enroute'
+  order.assignedTo = 'courier'
+  order.deliveredAt = board.tick + 6
+  board.courierCost += courierLeft(board) ? courierRate : overflowRate
+  board.courierTrips++
+}
+
+function expire(board: DispatchBoard, order: DeliveryOrder) {
+  order.status = 'expired'
+  board.gross -= 300
+}
+
+function evaluateOrder(board: DispatchBoard, order: DeliveryOrder, program: Program) {
   const sensors = getDispatchSensors(board, order)
   const input = { event: 'order' as const, name: '#' + order.id, quantity: 1, price: 0, paid: 0, sensors }
   const run = executeBlocks(program, input, {
@@ -305,8 +350,6 @@ function evaluateOrder(board: DispatchBoard, order: DeliveryOrder, program: Prog
     memory: board.memory,
     ...(board.vars ? { vars: board.vars } : {}),
   })
-  board.memory = run.memory
-  board.vars = run.vars
   const decision = run.dispatchTo
   let error = run.error ?? (!decision ? 'Script finished without choosing a dispatch route.' : undefined)
 
@@ -327,20 +370,12 @@ function evaluateOrder(board: DispatchBoard, order: DeliveryOrder, program: Prog
       error = `${order.weight} kg is too heavy for Bike Courier (max 16 kg).`
       board.stall++
     } else {
-      order.status = 'enroute'
-      order.assignedTo = 'courier'
-      order.deliveredAt = board.tick + 6
-      board.courierCost += 650
-      board.courierTrips++
+      sendCourier(board, order)
     }
-  } else if (!error && decision === 'hold') {
-    if (allowAutoStage) order.status = 'staged'
   }
+  if (error || decision === 'hold') order.status = 'staged'
 
-  if (error || decision === 'hold') {
-    if (allowAutoStage) order.status = 'staged'
-  }
-
+  // Keep the original inputs for replay, even if the script changed memory.
   order.scans.push({
     tick: board.tick,
     ...(decision ? { decision } : {}),
@@ -351,9 +386,20 @@ function evaluateOrder(board: DispatchBoard, order: DeliveryOrder, program: Prog
     ...(error ? { error } : {}),
     trace: run.trace,
   })
-  // Keep save payloads compact if many retries occur
-  if (order.scans.length > 8) {
-    for (let i = 0; i < order.scans.length - 4; i++) order.scans[i].trace = []
+  if (!error) {
+    board.memory = run.memory
+    board.vars = run.vars
+  }
+  // One budget across all orders. A timer can cause hundreds of retry traces.
+  const size = JSON.stringify(run.trace).length
+  board.traceSize = (board.traceSize ?? 0) + size
+  if (board.traceSize > 200_000) {
+    const scans = board.orders.flatMap((o) => o.scans).filter((s) => s.trace.length)
+    for (const s of scans.sort((a, b) => a.tick - b.tick)) {
+      if (board.traceSize <= 150_000) break
+      board.traceSize -= JSON.stringify(s.trace).length
+      s.trace = []
+    }
   }
 }
 
@@ -361,18 +407,11 @@ export function clearDispatchJam(board: DispatchBoard) {
   if (!board.jam) return
   board.jam = false
   board.clears++
-  // Rescue oldest 2 staged orders via courier or drop stall so line moves again
+  // The two oldest orders leave staging, even if they exceed the bike limit.
   const staged = board.orders.filter((o) => o.status === 'staged').slice(0, 2)
   for (const o of staged) {
-    if (o.weight <= 16) {
-      o.status = 'enroute'
-      o.assignedTo = 'courier'
-      o.deliveredAt = board.tick + 6
-      board.courierCost += 650
-      board.courierTrips++
-    } else {
-      o.status = 'expired'
-    }
+    if (o.weight <= 16) sendCourier(board, o)
+    else expire(board, o)
   }
 }
 
@@ -395,7 +434,7 @@ export function stepDispatch(board: DispatchBoard, program: Program) {
   // Complete deliveries when vans reach drop-off zone or couriers arrive
   for (const o of board.orders) {
     if (o.status === 'enroute' && (o.deliveredAt ?? Infinity) <= board.tick) {
-      if (board.tick <= o.due + 2) {
+      if (board.tick <= o.due) {
         o.status = 'delivered'
         board.gross += o.reward
       } else {
@@ -408,39 +447,41 @@ export function stepDispatch(board: DispatchBoard, program: Program) {
   // Expire overdue staged orders
   for (const o of board.orders) {
     if ((o.status === 'staged' || o.status === 'queued') && board.tick > o.due) {
-      o.status = 'expired'
-      board.gross -= 300
+      expire(board, o)
     }
   }
 
   // Optional periodic timer script
-  if (program.interval && board.tick % program.interval === 0) {
+  const timerHit =
+    !!(program.return.length || program.interval) && board.tick % (program.interval ?? 10) === 0
+  if (timerHit) {
     const sensors = getDispatchSensors(board)
     const run = executeBlocks(
       program,
       { event: 'return', name: 'Dispatch timer', quantity: 1, price: 0, paid: 0, sensors },
       { stock: 0, memory: board.memory, ...(board.vars ? { vars: board.vars } : {}) },
     )
-    board.memory = run.memory
-    board.vars = run.vars
+    if (!run.error) {
+      board.memory = run.memory
+      board.vars = run.vars
+    }
     board.timer = { tick: board.tick, trace: run.trace, ...(run.error ? { error: run.error } : {}) }
   }
 
   // Re-check staged orders whenever a van returns, timer fires, or a van is idle with aging staged cargo
-  const timerHit = !!program.interval && board.tick % program.interval === 0
   const anyVanFree = board.vans.van1.freeAt <= board.tick || board.vans.van2.freeAt <= board.tick
   if (vanReturned || timerHit || (anyVanFree && board.tick % 3 === 0)) {
     const stagedList = board.orders.filter((o) => o.status === 'staged')
     for (const o of stagedList) {
       if (o.status !== 'staged') continue
-      if (vanReturned || timerHit || o.due - board.tick <= 18) evaluateOrder(board, o, program, true)
+      if (vanReturned || timerHit || o.due - board.tick <= 18) evaluateOrder(board, o, program)
     }
   }
 
   // Evaluate newly arrived orders
   for (const o of board.orders) {
     if (o.status === 'queued' && o.arrives <= board.tick) {
-      evaluateOrder(board, o, program, true)
+      evaluateOrder(board, o, program)
     }
   }
 
@@ -450,8 +491,10 @@ export function stepDispatch(board: DispatchBoard, program: Program) {
     board.blocked++
   }
 
-  const remaining = board.orders.some((o) => o.status === 'queued' || o.status === 'staged' || o.status === 'enroute')
-  if (board.tick >= board.duration || (!remaining && board.tick >= Math.max(...board.orders.map((o) => o.arrives)))) {
+  const remaining = board.orders.some(
+    (o) => o.status === 'queued' || o.status === 'staged' || o.status === 'enroute',
+  )
+  if (board.tick >= board.duration || !remaining) {
     // Settle any still-enroute vans at cutoff cleanly
     for (const o of board.orders) {
       if (o.status === 'enroute') {
@@ -459,9 +502,10 @@ export function stepDispatch(board: DispatchBoard, program: Program) {
         o.deliveredAt = board.tick
         board.gross += Math.round(o.reward * 0.5)
       } else if (o.status === 'queued' || o.status === 'staged') {
-        o.status = 'expired'
+        expire(board, o)
       }
     }
+    board.jam = false
     board.done = true
   }
 }
@@ -492,16 +536,25 @@ export function scoreDispatch(board: DispatchBoard): DispatchScore {
   if (onTime >= spec.onTimeTarget * 0.7) stars = 2
   if (onTime >= spec.onTimeTarget * 0.9) stars = 3
   if (onTime >= spec.onTimeTarget && urgentOnTime >= spec.urgentTarget && profit >= spec.minimum) stars = 4
-  if (stars === 4 && onTime >= total - 1 && expired === 0 && profit >= spec.minimum + 6000) stars = 5
+  if (
+    stars === 4 &&
+    onTime >= total - 1 &&
+    expired === 0 &&
+    profit >= spec.efficiency &&
+    urgentOnTime === urgentOrders.length
+  )
+    stars = 5
 
   const note =
     stars >= 4
-      ? `${onTime}/${total} on time · ${board.vans.van2.trips} Van 2 batches · $${(profit / 100).toFixed(0)} profit.`
+      ? `${onTime}/${total} on time · ${board.vans.van2.trips} Van 2 trips · $${(profit / 100).toFixed(0)} profit.`
       : expired > 0
         ? `${expired} order(s) expired in staging. Check van availability or batch faster.`
-        : profit < spec.minimum
-          ? `Route profit below $${spec.minimum / 100}. Batch Zone stops on Van 2 to cut fuel & courier fees.`
-          : `Missed on-time target (${onTime}/${spec.onTimeTarget}). Protect Van 1 or Courier for tight deadlines.`
+        : urgentOnTime < spec.urgentTarget
+          ? `Only ${urgentOnTime}/${spec.urgentTarget} required rush orders arrived on time. Check urgent before assigning a van.`
+          : profit < spec.minimum
+            ? `Route profit below $${spec.minimum / 100}. Batch stops on Van 2. After ${spec.courierLimit} bike trips, each costs $22.50.`
+            : `Missed on-time target (${onTime}/${spec.onTimeTarget}). Protect Van 1 or Courier for tight deadlines.`
 
   return {
     total,
@@ -526,9 +579,7 @@ export function scoreDispatch(board: DispatchBoard): DispatchScore {
 }
 
 export function dispatchStarter(shop: DispatchId): Program {
-  const send = (id: number, to: DispatchRoute) => ({ id, op: 'dispatch' as const, to })
-  if (shop === 'morningRun') return { order: [send(1, 'van1')], return: [] }
-  return { order: [send(1, 'van1')], return: [] }
+  return { order: [{ id: 1, op: 'dispatch', to: shop === 'morningRun' ? 'van1' : 'van2' }], return: [] }
 }
 
 export function westbridgeDispatch(shop: DispatchId): Program {
@@ -538,8 +589,8 @@ export function westbridgeDispatch(shop: DispatchId): Program {
     left: DispatchSensor,
     compare: '=' | '>' | '<' | '≤' | '≥',
     right: number,
-    yes: any,
-    no: any,
+    yes: Block,
+    no: Block,
   ) => ({ id: ++id, op: 'if' as const, left, compare, right, yes: [yes], no: [no] })
 
   if (shop === 'morningRun') {
@@ -576,44 +627,115 @@ export function westbridgeDispatch(shop: DispatchId): Program {
   }
 }
 
-export function validDispatchBoard(b: DispatchBoard) {
-  const int = (v: number, min = 0) => Number.isSafeInteger(v) && v >= min
-  const validVan = (v?: VanState) =>
-    !!v &&
-    int(v.zone) &&
-    v.zone <= 3 &&
-    int(v.departedAt) &&
-    int(v.freeAt) &&
-    int(v.load) &&
-    int(v.stops) &&
-    int(v.trips) &&
-    Array.isArray(v.orderIds)
+export function validDispatchGear(items: DispatchGear[]) {
   return (
-    !!b &&
-    isDispatch(b.shop) &&
-    int(b.seed) &&
-    int(b.lanes, 1) &&
-    int(b.tick) &&
-    b.tick <= b.duration &&
-    Array.isArray(b.orders) &&
-    b.orders.length === dispatchScenarios[b.shop].count &&
-    b.orders.every(
-      (o) =>
-        int(o.id, 1) &&
-        [1, 2, 3].includes(o.zone) &&
-        int(o.weight, 1) &&
-        typeof o.urgent === 'boolean' &&
-        int(o.arrives) &&
-        int(o.due) &&
-        int(o.reward) &&
-        Array.isArray(o.scans),
-    ) &&
-    !!b.vans &&
-    validVan(b.vans.van1) &&
-    validVan(b.vans.van2) &&
-    Array.isArray(b.gear) &&
-    b.gear.every((g) => Object.hasOwn(dispatchGearInfo, g)) &&
-    typeof b.done === 'boolean' &&
-    typeof b.jam === 'boolean'
+    Array.isArray(items) &&
+    new Set(items).size === items.length &&
+    items.every((item) => typeof item === 'string' && Object.hasOwn(dispatchGearInfo, item))
+  )
+}
+
+export function validDispatchBoard(b: DispatchBoard) {
+  if (!b || !isDispatch(b.shop)) return false
+  const { count, duration, peak } = dispatchScenarios[b.shop]
+  const int = (v: number, min = 0, max = 1_000_000) => Number.isSafeInteger(v) && v >= min && v <= max
+  if (
+    !int(b.seed, 0, 0xffffffff) ||
+    !int(b.lanes, 1, peak) ||
+    !validDispatchGear(b.gear) ||
+    b.duration !== duration ||
+    !int(b.tick, 0, duration) ||
+    typeof b.done !== 'boolean' ||
+    typeof b.jam !== 'boolean' ||
+    ![b.blocked, b.clears, b.stall, b.courierTrips, b.courierCost, b.fuelCost].every((v) => int(v)) ||
+    !int(b.gross, -count * 300) ||
+    !int(b.memory, -1_000_000) ||
+    !validRegisters(b.vars) ||
+    (b.traceSize !== undefined && !int(b.traceSize, 0, 200_000)) ||
+    !Array.isArray(b.orders) ||
+    b.orders.length !== count ||
+    !b.vans
+  )
+    return false
+
+  const validScan = (s: { tick: number; trace: Frame[]; error?: string }) =>
+    !!s &&
+    int(s.tick, 1, b.tick) &&
+    (s.error === undefined || typeof s.error === 'string') &&
+    validTrace(s.trace)
+  if (b.timer !== undefined && !validScan(b.timer)) return false
+  const manifest = newDispatchBoard(b.shop, b.seed, b.lanes)
+  for (const [i, o] of b.orders.entries()) {
+    const original = manifest.orders[i]
+    if (
+      !o ||
+      o.id !== original.id ||
+      o.arrives !== original.arrives ||
+      o.zone !== original.zone ||
+      o.weight !== original.weight ||
+      o.urgent !== original.urgent ||
+      o.reward !== original.reward ||
+      o.due !== original.due ||
+      !['queued', 'staged', 'enroute', 'delivered', 'late', 'expired'].includes(o.status) ||
+      (o.status === 'queued') !== o.arrives > b.tick ||
+      !Array.isArray(o.scans) ||
+      o.scans.length > b.tick
+    )
+      return false
+    if (['enroute', 'delivered', 'late'].includes(o.status)) {
+      if (
+        !o.assignedTo ||
+        !['van1', 'van2', 'courier'].includes(o.assignedTo) ||
+        o.deliveredAt === undefined ||
+        !int(o.deliveredAt, o.arrives, duration + 20) ||
+        (o.status === 'enroute') !== o.deliveredAt > b.tick
+      )
+        return false
+    } else if (o.assignedTo !== undefined || o.deliveredAt !== undefined) return false
+    let previous = o.arrives - 1
+    for (const s of o.scans) {
+      if (
+        !validScan(s) ||
+        s.tick <= previous ||
+        !int(s.cycles, 0, 128) ||
+        (s.trace.length && s.trace.length !== s.cycles) ||
+        (s.decision !== undefined && !Object.hasOwn(dispatchRoutes, s.decision)) ||
+        !validRegisters(s.vars) ||
+        !int(s.memory, -1_000_000) ||
+        !s.sensors ||
+        !dispatchSensors.every(
+          (k) =>
+            // Earlier schema 4 scans predate the courier allowance.
+            (k === 'courierLeft' && s.sensors[k] === undefined) || int(s.sensors[k]),
+        )
+      )
+        return false
+      previous = s.tick
+    }
+  }
+  for (const id of ['van1', 'van2'] as const) {
+    const v = b.vans[id]
+    if (
+      !v ||
+      v.id !== id ||
+      !int(v.zone, 0, 3) ||
+      !int(v.departedAt, 0, b.tick) ||
+      !int(v.freeAt, v.departedAt, duration + 25) ||
+      !int(v.trips, 0, count) ||
+      !int(v.load, 0, vanCapacity(id, b.gear)) ||
+      !int(v.stops, 0, 4) ||
+      !Array.isArray(v.orderIds) ||
+      v.orderIds.length !== v.stops ||
+      new Set(v.orderIds).size !== v.stops ||
+      !v.orderIds.every((n) => int(n, 1, count) && b.orders[n - 1].assignedTo === id) ||
+      v.load !== v.orderIds.reduce((kg, n) => kg + b.orders[n - 1].weight, 0)
+    )
+      return false
+  }
+  const finished = b.orders.every((o) => ['delivered', 'late', 'expired'].includes(o.status))
+  return (
+    b.done === finished &&
+    (b.done || b.tick < duration) &&
+    (!b.jam || b.orders.filter((o) => o.status === 'staged').length > 8)
   )
 }

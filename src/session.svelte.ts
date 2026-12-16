@@ -1,14 +1,14 @@
 import { audio } from './audio.svelte'
-import { isDispatch, type DispatchId } from './game/dispatch'
+import { isDispatch } from './game/dispatch'
 import { isWarehouse } from './game/warehouseCatalog'
 import { workingPolicy } from './game/expansion'
-import type { Shop } from './game/studio'
+import type { Shop, StudioTarget } from './game/studio'
 import type { Command } from './game/types'
 import { applyCommand, createWorld } from './game/world'
 import { load, save } from './storage'
 import { deserialize, serialize } from './game/save'
 
-export type StudioTarget = Shop | DispatchId | 'ops'
+export type { StudioTarget }
 export type View = 'Studio' | 'Workspace' | 'Jobs' | 'Operations' | 'Market' | 'Ledger' | 'Skills'
 class Session {
   target = $state<StudioTarget>('C01')
@@ -136,7 +136,11 @@ class Session {
         w.studio.reviews[0]?.shop ??
         'C01'
       this.target = active
-      if (!isDispatch(active)) this.shop = active
+      this.shop = isDispatch(active) ? 'C01' : active
+      this.entry = 'practice'
+      clearTimeout(this.timer)
+      this.toast = ''
+      this.error = false
       this.go('Workspace')
       void this.save()
     } catch {

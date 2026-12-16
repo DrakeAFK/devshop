@@ -1,4 +1,4 @@
-import { executeBlocks, isNamed, namesIn, sensors, type Frame, type Program, type Sensor } from './blocks'
+import { executeBlocks, isNamed, namesIn, sensors, validRegisters, validTrace, type Frame, type Program, type Sensor } from './blocks'
 import { isWarehouse, warehouseTitles, type Warehouse } from './warehouseCatalog'
 
 export type { Warehouse }
@@ -562,28 +562,12 @@ export function validFloor(f: Floor): boolean {
     f.parcels.length !== count
   )
     return false
-  const validVars = (vars?: Record<string, number>) =>
-    vars === undefined ||
-    (!!vars &&
-      typeof vars === 'object' &&
-      !Array.isArray(vars) &&
-      Object.keys(vars).length <= 16 &&
-      Object.entries(vars).every(([k, v]) => isNamed(k) && integer(v, -1_000_000)))
-  const validTrace = (s: { tick: number; trace: Frame[]; error?: string }) =>
+  const validScan = (s: { tick: number; trace: Frame[]; error?: string }) =>
     !!s &&
     integer(s.tick, 1, f.tick) &&
     (s.error === undefined || typeof s.error === 'string') &&
-    Array.isArray(s.trace) &&
-    s.trace.length <= 128 &&
-    s.trace.every(
-      (frame) =>
-        !!frame &&
-        Number.isSafeInteger(frame.id) &&
-        typeof frame.text === 'string' &&
-        validVars(frame.vars) &&
-        [frame.stock, frame.total, frame.payment, frame.memory].every(Number.isSafeInteger),
-    )
-  if (!validVars(f.vars) || !integer(f.memory, -1_000_000) || (f.timer !== undefined && !validTrace(f.timer)))
+    validTrace(s.trace)
+  if (!validRegisters(f.vars) || !integer(f.memory, -1_000_000) || (f.timer !== undefined && !validScan(f.timer)))
     return false
   const manifest = newFloor(f.shop, f.seed, f.lanes)
   const cells = new Set<string>()
@@ -631,9 +615,9 @@ export function validFloor(f: Floor): boolean {
     }
     for (const s of p.scans) {
       if (
-        !validTrace(s) ||
+        !validScan(s) ||
         scans.has(s.tick) ||
-        !validVars(s.vars) ||
+        !validRegisters(s.vars) ||
         !integer(s.memory, -1_000_000) ||
         (s.cycles !== undefined && !integer(s.cycles, 0, 128)) ||
         (s.route !== undefined && s.route !== 'hold' && !bays.includes(s.route)) ||

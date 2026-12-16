@@ -33,6 +33,8 @@
   let shift = $derived(w.studio.active)
   let d = $derived(usage(w, w.dev))
   let done = $derived(shops.filter((s) => w.studio.apps[s].best >= 4))
+  let routes = $derived(dispatchIds.filter((id) => w.dispatch.routes[id].accepted))
+  let delivered = $derived(done.length + routes.length)
   let renaming = $state(false)
   let companyName = $state('')
   let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
@@ -47,7 +49,7 @@
         ? !w.freight.sites[s].live
         : w.studio.apps[s].policy.revision !== w.studio.apps[s].license?.policy.revision &&
           !w.studio.apps[s].stopped,
-    ),
+    ).length + routes.filter((id) => !w.dispatch.routes[id].live).length,
   )
   let machines = $derived(w.owned.filter((i) => i !== 'ram' && i !== w.dev))
   let next = $derived(recommended(w, w.studio.reviews[0]?.shop))
@@ -95,9 +97,9 @@
         </button>
       {/if}
     </div>
-    <button class="goal plain" title={goal?.goal} onclick={() => game.go(done.length ? 'Skills' : 'Jobs')}>
+    <button class="goal plain" title={goal?.goal} onclick={() => game.go(delivered ? 'Skills' : 'Jobs')}>
       <Flag size={16} class="gold" />
-      {#if !done.length}
+      {#if !delivered}
         First delivery · 4★
       {:else if !goal}
         All four career milestones
@@ -120,7 +122,7 @@
           <span title="CPU slots in use"><Cpu size={16} /> {d.slots}/{d.maxSlots} CPU</span>
           <ChevronRight size={17} />
         </button>
-        {#if done.length || machines.length}
+        {#if delivered || machines.length}
           <div class="gear row wrap">
             {#each machines as m}
               {#if m !== 'ram'}
@@ -145,7 +147,7 @@
           </div>
         {/if}
       </section>
-      {#if done.length}<District />{:else if !w.freight.active}<WarehouseHome />{/if}
+      {#if delivered}<District />{:else if !w.freight.active && !w.dispatch.active}<WarehouseHome />{/if}
       <Spotlight />
       {#if w.rival.bids.length || w.rival.awarded.length}
         <section class="pad row between wrap">
@@ -226,7 +228,7 @@
       {:else if w.freight.active}<div class="dockhome active"><WarehouseHome /></div>{:else}
         <section class="guide pad">
           <div class="eyebrow accent">
-            <Blocks />{shift ? 'On shift' : resume ? 'In progress' : done.length ? 'Next job' : 'First job'}
+            <Blocks />{shift ? 'On shift' : resume ? 'In progress' : delivered ? 'Next job' : 'First job'}
           </div>
           {#if shift}
             <h2>{venues[shift.shop].title}</h2>
@@ -239,7 +241,7 @@
             </button>
           {:else if next || resume}
             <h2>{venues[suggested].title}</h2>
-            {#if suggested === 'C01' && !done.length}
+            {#if suggested === 'C01' && !delivered}
               <p>
                 The bakery charges for one box even when you order two. Try it, change the blocks and run a
                 paid shift for up to <strong>$95</strong>.
@@ -262,33 +264,33 @@
             <h2>
               {updates.length
                 ? 'New work from your clients'
-                : pending.length
+                : pending
                   ? 'Ready to go live'
                   : 'Your business is running'}
             </h2>
             <p>
               {updates.length
                 ? 'Pick an update and build on your last release.'
-                : pending.length
+                : pending
                   ? 'Choose a host for your delivered apps so customers can start using them.'
                   : 'Check your daily income or take a support shift. Clients can ask for changes as their orders come in.'}
             </p>
             <button
               class="primary full"
-              onclick={() => game.go(pending.length && !updates.length ? 'Operations' : 'Jobs')}
+              onclick={() => game.go(pending && !updates.length ? 'Operations' : 'Jobs')}
             >
-              {pending.length && !updates.length ? 'Set up hosting' : 'Find work'}
+              {pending && !updates.length ? 'Set up hosting' : 'Find work'}
               <ArrowRight />
             </button>
           {/if}
         </section>
-        {#if done.length && !shift}<div class="dockhome"><WarehouseHome /></div>{/if}
+        {#if delivered && !shift}<div class="dockhome"><WarehouseHome /></div>{/if}
       {/if}
-      {#if done.length}
+      {#if delivered}
         <section class="pad">
           <h3>Last midnight · {money(w.studio.lastDay)}</h3>
-          {#if pending.length}<small class="gold">
-              {pending.length} ready to publish · choose hosting in Operations.
+          {#if pending}<small class="gold">
+              {pending} ready to publish · choose hosting in Operations.
             </small>{/if}
           <p>
             Best day {money(w.studio.bestDay)} / {money(royaltyTarget)} · {regularShops.filter(

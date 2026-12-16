@@ -14,6 +14,7 @@
   } from '../game/studio'
   import WarehouseJobs from './WarehouseJobs.svelte'
   import DispatchJobs from './DispatchJobs.svelte'
+  import { dispatchIds } from '../game/dispatch'
   import { evaluateBid, targetTitle } from '../game/rival'
   import { supportOffer } from '../game/community'
   import ReturnJob from './ReturnJob.svelte'
@@ -21,6 +22,7 @@
   import { updateReady, workingPolicy, updateCount } from '../game/expansion'
   import Badge from './Badge.svelte'
   let w = $derived(game.world)
+  let delivered = $derived(shops.filter((s) => w.studio.apps[s].accepted).length + dispatchIds.filter((id) => w.dispatch.routes[id].accepted).length)
   let updates = $derived(regularShops.filter((s) => updateReady(w, s)))
   let relationships = $derived(regularShops.filter((s) => s !== 'theater' && w.studio.apps[s].license))
   let current = $derived(w.studio.active)
@@ -33,7 +35,7 @@
   <div class="title row between wrap">
     <h1>Jobs</h1>
     <span class="muted">
-      {shops.filter((s) => w.studio.apps[s].best >= 4).length} delivered · {updateCount(w)} updates
+      {delivered} delivered · {updateCount(w)} updates
     </span>
   </div>
   {#if current}
@@ -43,7 +45,7 @@
         Resume shift <ArrowRight size={16} />
       </button>
     </section>
-  {:else if !w.studio.reviews.length && !w.freight.active && !shops.some((s) => w.studio.apps[s].accepted)}
+  {:else if !w.studio.reviews.length && !busy && !delivered}
     <p>
       Pick any job. Practice for free. Earn 4★ to collect the development fee once, then choose how to run
       your software.
@@ -83,18 +85,18 @@
             </div>
             <small>{bid.detail}</small>
             <small class="relation">
-              Westbridge quoted {money(bid.rivalFee)} (Trust {bid.rivalTrust}/5) · Requires 4★ on {targetTitle(bid.target)} · Expires Day {bid.expiresDay}
+              Westbridge quoted {money(bid.rivalFee)} (Trust {bid.rivalTrust}/5) · Requires 4★ on {targetTitle(bid.target)} · Open through Day {bid.expiresDay - 1}
             </small>
             <small class:cash={standard.willWin} class:gold={!standard.willWin}>{standard.reason}</small>
           </div>
           <div class="row wrap">
-            {#each [-15, 0, 15] as discount}
+            {#each [15, 0, -15] as discount}
               {@const est = evaluateBid(w, bid, discount)}
               <button
                 class:primary={est.willWin && discount === 0}
                 onclick={() => game.send({ type: 'bid', id: bid.id, discount })}
               >
-                {discount < 0 ? '−15%' : discount > 0 ? '+15%' : 'Bid'} {money(est.playerPrice)} ({est.willWin ? 'Wins' : `${est.margin} pts`})
+                {discount > 0 ? '−15%' : discount < 0 ? '+15%' : 'Bid'} {money(est.playerPrice)} ({est.willWin ? 'Wins' : `${est.margin} pts`})
               </button>
             {/each}
             <button class="plain" onclick={() => game.send({ type: 'passBid', id: bid.id })}>Pass</button>

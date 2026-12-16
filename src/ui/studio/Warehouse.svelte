@@ -653,10 +653,11 @@
       <div class="eyebrow gold">{stamp(result.at)} · {r.stars}★</div>
       <div class="row between">
         <h2>{r.stars >= 4 ? 'Certified for North Dock' : 'Dispatch missed'}</h2>
-        <b class="cash">{money(result.fee + result.bonus - result.cost)} net</b>
+        <b class="cash">{money(result.fee + result.bonus + (result.bid ?? 0) - result.cost)} net</b>
       </div>
       <small>
-        Fee {money(result.fee)} · Efficiency bonus {money(result.bonus)} · {result.cost
+        Fee {money(result.fee)} · Efficiency bonus {money(result.bonus)}
+        {#if result.bid} · Contract {money(result.bid)}{/if} · {result.cost
           ? 'One-run rental ' + money(-result.cost)
           : 'No rental'}
       </small>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Play, Power, Activity, ArrowRight, RotateCcw, Zap } from '@lucide/svelte'
-  import { defaultOpsProgram, opsSnapshot } from '../../game/ops'
+  import { defaultOpsProgram, executeCompanyOps, opsSnapshot, type OpsRun } from '../../game/ops'
   import { stamp } from '../../game/content'
   import { game } from '../../session.svelte'
   import type { Editor } from './editor.svelte'
@@ -8,16 +8,24 @@
   let { editor }: { editor: Editor } = $props()
   const w = $derived(game.world)
   const snap = $derived(opsSnapshot(w))
-  const last = $derived(w.ops.lastRun)
+  let preview = $state<OpsRun>()
+  const last = $derived(preview ?? w.ops.lastRun)
+  $effect(() => {
+    // A plan only describes the script and company snapshot it was run against.
+    void w.ops.program
+    void snap
+    void w.ops.lastRun
+    preview = undefined
+  })
 
   function runOps(action: 'dryRun' | 'runNow') {
-    game.send({ type: 'ops', action })
-    const trace = w.ops.lastRun?.trace
-    if (trace?.length) {
-      editor.trace = trace
-      editor.frame = 0
-      editor.playing = false
+    if (action === 'dryRun') preview = executeCompanyOps(w, true)
+    else {
+      preview = undefined
+      game.send({ type: 'ops', action })
     }
+    editor.event('order')
+    editor.trace = last?.trace ?? []
   }
 </script>
 
@@ -27,17 +35,14 @@
       <div class="eyebrow accent"><Activity size={13} /> Internal Tools</div>
       <h2>Company Ops</h2>
     </div>
-    <button
-      class:primary={w.ops.enabled}
-      onclick={() => game.send({ type: 'ops', action: 'toggle' })}
-    >
-      <Power size={15} /> {w.ops.enabled ? 'Midnight auto: ON' : 'Midnight auto: OFF'}
+    <button class:primary={w.ops.enabled} onclick={() => game.send({ type: 'ops', action: 'toggle' })}>
+      <Power size={15} />
+      {w.ops.enabled ? 'Midnight auto: ON' : 'Midnight auto: OFF'}
     </button>
   </div>
   <p class="intro">
-    Program your own studio automation using the same block VM. When enabled, this script runs right after
-    midnight billing to pack idle servers, burst self-hosted surges to cloud, or prepare maintenance backups.
-    Completely optional — you can manage everything by hand if you prefer.
+    Runs after midnight billing to plan the following night. Moving a service keeps its installed release.
+    Client-hosted apps stay with the client. Dollar sensors use whole dollars.
   </p>
 
   <div class="sensorsBox">
@@ -74,12 +79,13 @@
   {#if last}
     <div class="lastRun">
       <div class="row between wrap">
-        <b>Last trace · {stamp(last.at)}</b>
+        <b>{preview ? 'Preview only' : 'Last applied'} · {stamp(last.at)}</b>
         <span class="meta">
-          {last.cycles} ops · cloud ${last.cloudBefore} → ${last.cloudAfter}/night · {w.ops.runs} midnight runs
+          {last.cycles} ops · cloud ${last.cloudBefore} → ${last.cloudAfter}/night · {w.ops.runs} applied
         </span>
       </div>
       <p class:danger={!!last.error}>{last.error ?? last.summary}</p>
+      {#each last.moves ?? [] as move}<small>{move}</small>{/each}
     </div>
   {/if}
 </section>

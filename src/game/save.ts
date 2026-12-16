@@ -1,6 +1,6 @@
 import { validCommunity, validShift } from './community'
-import { dispatchIds, validDispatchBoard } from './dispatch'
-import { dispatchGearList, dispatchScenarios } from './dispatchCareer'
+import { dispatchIds, isDispatch, validDispatchBoard, validDispatchGear } from './dispatch'
+import { dispatchScenarios, type DispatchRecord } from './dispatchCareer'
 import { drills } from './drills'
 import { validOps } from './ops'
 import { validRival } from './rival'
@@ -75,6 +75,7 @@ function validReview(r: Review) {
     shops.includes(r.shop) &&
     validPolicy(r.policy) &&
     [r.edition, r.stars, r.at, r.count, r.served, r.assisted, r.cost, r.income].every(integer) &&
+    (r.bid === undefined || (integer(r.bid) && r.bid >= 0 && r.bid <= r.income)) &&
     r.stars >= 0 &&
     r.stars <= 5 &&
     typeof r.comment === 'string'
@@ -140,7 +141,7 @@ export function deserialize(text: string): World {
         (m) =>
           typeof m.name === 'string' &&
           m.name.length <= 32 &&
-          shops.includes(m.shop) &&
+          (m.shop === 'ops' || isDispatch(m.shop) || shops.includes(m.shop)) &&
           validProgram({ order: m.blocks, return: [] }),
       ),
   )
@@ -302,6 +303,7 @@ export function deserialize(text: string): World {
     if (site.result)
       ensure(
         validRecord(site.result) &&
+          (site.result.bid === undefined || nonnegative(site.result.bid)) &&
           [
             site.result.fee,
             site.result.bonus,
@@ -334,7 +336,7 @@ export function deserialize(text: string): World {
       )
   }
   const dispatch = w.dispatch
-  ensure(!!dispatch && !!dispatch.routes)
+  ensure(!!dispatch && !!dispatch.routes && Object.keys(dispatch.routes).length === dispatchIds.length)
   if (dispatch.last) ensure(validDispatchBoard(dispatch.last) && dispatch.last.done)
   if (dispatch.active) {
     const da = dispatch.active
@@ -354,6 +356,47 @@ export function deserialize(text: string): World {
   }
   for (const id of dispatchIds) {
     const site = dispatch.routes[id]
+    const spec = dispatchScenarios[id]
+    const capacity = (lanes: number) => integer(lanes) && lanes > 0 && lanes <= spec.peak
+    const validRecord = (r: DispatchRecord) => {
+      const s = r.score
+      return (
+        validProgram(r.program) &&
+        seed(r.seed) &&
+        capacity(r.lanes) &&
+        validDispatchGear(r.gear) &&
+        !!s &&
+        s.total === spec.count &&
+        s.stars >= 1 &&
+        s.stars <= 5 &&
+        [
+          s.stars,
+          s.onTime,
+          s.urgentOnTime,
+          s.urgent,
+          s.delivered,
+          s.late,
+          s.expired,
+          s.blocked,
+          s.van1Trips,
+          s.van2Trips,
+          s.courierTrips,
+          s.fuelCost,
+          s.courierCost,
+        ].every(nonnegative) &&
+        s.onTime + s.late === s.delivered &&
+        s.delivered + s.expired === spec.count &&
+        s.urgentOnTime <= s.urgent &&
+        s.urgent <= spec.count &&
+        integer(s.gross) &&
+        integer(s.profit) &&
+        s.profit === s.gross - s.fuelCost - s.courierCost &&
+        Number.isFinite(s.avgCycles) &&
+        s.avgCycles >= 0 &&
+        s.avgCycles <= 128 &&
+        typeof s.note === 'string'
+      )
+    }
     ensure(
       !!site &&
         validProgram(site.draft) &&
@@ -361,19 +404,28 @@ export function deserialize(text: string): World {
         integer(site.bestStars) &&
         site.bestStars >= 0 &&
         site.bestStars <= 5 &&
-        Array.isArray(site.owned) &&
-        site.owned.every((g) => dispatchGearList.includes(g)) &&
+        validDispatchGear(site.owned) &&
+        (site.rivalProfit === undefined || integer(site.rivalProfit)) &&
+        site.wins <= 3 &&
         typeof site.bonusPaid === 'boolean' &&
         nonnegative(site.wins) &&
         nonnegative(site.coverDay),
     )
+    if (site.result)
+      ensure(
+        validRecord(site.result) &&
+          (site.result.bid === undefined || nonnegative(site.result.bid)) &&
+          [site.result.fee, site.result.bonus, site.result.cost, site.result.at].every(nonnegative),
+      )
+    if (site.best) ensure(validRecord(site.best))
     if (site.live)
       ensure(
         site.accepted &&
           validProgram(site.live.program) &&
+          validDispatchGear(site.live.gear) &&
           site.live.gear.every((g) => site.owned.includes(g)) &&
-          site.live.lanes > 0 &&
-          site.live.lanes <= dispatchScenarios[id].peak &&
+          capacity(site.live.lanes) &&
+          (site.live.last === undefined || validRecord(site.live.last)) &&
           (site.live.host === 'cloud' || site.live.host === 'client' || ownedDevice(site.live.host)) &&
           integer(site.live.net) &&
           nonnegative(site.live.days),

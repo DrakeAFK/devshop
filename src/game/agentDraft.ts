@@ -1,10 +1,10 @@
-import type { Block, Program } from './blocks'
+import type { Block, Program, Value, Operator, Comparison, Variable } from './blocks'
 import { isDispatch, type DispatchId } from './dispatch'
 import type { Shop } from './studio'
 import { isWarehouse } from './warehouseCatalog'
 
 const b = {
-  if: (id: number, left: any, compare: any, right: any, yes: Block[], no: Block[]): Block => ({
+  if: (id: number, left: Value, compare: Comparison, right: Value, yes: Block[], no: Block[]): Block => ({
     id,
     op: 'if',
     left,
@@ -13,14 +13,14 @@ const b = {
     yes,
     no,
   }),
-  math: (id: number, target: any, operator: any, value: any): Block => ({
+  math: (id: number, target: Variable, operator: Operator, value: Value): Block => ({
     id,
     op: 'math',
     target,
     operator,
     value,
   }),
-  charge: (id: number, value: any): Block => ({ id, op: 'charge', value }),
+  charge: (id: number, value: Value): Block => ({ id, op: 'charge', value }),
   reply: (id: number, decision: 'accept' | 'decline' | 'returned'): Block => ({ id, op: 'reply', decision }),
   route: (id: number, route: 'A' | 'B' | 'C' | 'hold'): Block => ({ id, op: 'route', route }),
   dispatch: (id: number, to: 'van1' | 'van2' | 'hold' | 'courier'): Block => ({ id, op: 'dispatch', to }),
@@ -29,6 +29,19 @@ const b = {
 // Implementer (junior dev) produces an editable starter/patch with ~80% of the structure
 // and one realistic edge-case flaw for the player to spot and fix in Studio.
 export function generateAgentDraft(target: Shop | DispatchId): { program: Program; note: string } {
+  if (target === 'morningRun') {
+    return {
+      program: {
+        order: [
+          b.if(1, 'van1Free', '=', 1, [b.dispatch(2, 'van1')], [
+            b.if(3, 'van2Free', '=', 1, [b.dispatch(4, 'van2')], [b.dispatch(5, 'hold')]),
+          ]),
+        ],
+        return: [],
+      },
+      note: 'Both vans check in before pickup. What happens to a rush order when both are out?',
+    }
+  }
   if (isDispatch(target)) {
     return {
       program: {

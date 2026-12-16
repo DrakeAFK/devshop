@@ -47,7 +47,7 @@
       </button>
     {/if}
     <button
-      disabled={!!game.world.studio.active || !!game.world.freight.active}
+      disabled={!!game.world.studio.active || !!game.world.freight.active || !!game.world.dispatch.active}
       onclick={() => {
         if (app.updating || game.send({ type: 'updateJob', shop }).ok) game.open(shop, 'practice')
       }}

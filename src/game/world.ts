@@ -19,7 +19,7 @@ import {
 } from './dispatchCareer'
 import { runDrill } from './drills'
 import { executeCompanyOps, newOps } from './ops'
-import { fulfillAwardedBids, newRival, passBid, settleRivalDay, submitBid } from './rival'
+import { newRival, passBid, settleRivalDay, submitBid } from './rival'
 import { warehouses } from './warehouseCatalog'
 import { advanceFreight, handleFreight, newFreight, settleFreight } from './warehouseCareer'
 import { nextSpotlight, inviteClients } from './expansion'
@@ -93,7 +93,7 @@ export function createWorld(seed = Math.floor(Math.random() * 0x100000000)): Wor
 }
 export function logHistory(w: World, kind: CareerEvent['kind'], title: string, detail: string) {
   w.history.unshift({ at: w.minute, kind, title, detail })
-  if (w.history.length > 60) w.history.pop()
+  if (w.history.length > 60) w.history.splice(59, 1) // Keep the opening day.
 }
 const ok = (message = ''): Outcome => ({ ok: true, message })
 const fail = (message: string): Outcome => ({ ok: false, message })
@@ -189,7 +189,10 @@ function bill(w: World) {
         'alert',
       )
   }
-  for (const item of closeDistrict(w)) notice(w, item, 'career')
+  for (const { title, text } of closeDistrict(w)) {
+    notice(w, title, 'career')
+    logHistory(w, 'milestone', title, text)
+  }
   for (const shop of inviteClients(w)) {
     notice(w, venues[shop].name + ' · ' + w.studio.apps[shop].offer!.title + ' available in Jobs.', 'career')
   }
@@ -276,14 +279,19 @@ export function nextEvent(w: World) {
 export function advanceTo(w: World, target: number, finishLine = false) {
   if (!Number.isSafeInteger(target) || target <= w.minute || target > w.minute + DAY * 30)
     return fail('Advance up to 30 days at a time.')
+  if (w.dispatch.active?.board.jam && !finishLine) {
+    w.speed = 0
+    return fail('Clear the staging jam in Studio to resume dispatch.')
+  }
   const before = w.notices[0]
   while (w.minute < target) {
+    const beforeGoal = w.income < 100000
     w.minute = Math.min(target, nextEvent(w), (Math.floor(w.minute / 60) + 1) * 60)
     for (const t of [...w.tasks]) if (t.status === 'running' && t.end <= w.minute) finish(w, t)
     const onFloor = !!w.freight.active
     if (onFloor) advanceFreight(w)
     const onDispatch = !!w.dispatch.active
-    if (onDispatch) advanceDispatch(w)
+    if (onDispatch) advanceDispatch(w, finishLine)
     const review = runWave(w)
     if (review) {
       recordShift(w, review)
@@ -291,11 +299,10 @@ export function advanceTo(w: World, target: number, finishLine = false) {
       const name = venues[shop].title
       book(
         w,
-        review.income - (review.bonus ?? 0),
+        review.income - (review.bonus ?? 0) - (review.bid ?? 0),
         name + ' · ' + (review.kind ? shiftLabels[review.kind] : shiftName(review) + ' shift'),
       )
       book(w, review.bonus ?? 0, name + ' · update accepted')
-      const beforeGoal = w.income < 100000
       w.income += review.income
       const award = review.update
         ? 'upgrade' + shop + review.policy.revision
@@ -308,12 +315,11 @@ export function advanceTo(w: World, target: number, finishLine = false) {
         if (review.assisted) xp(w, 'Orchestration', 20, 'backup' + shop)
         w.rep++
       }
-      if (review.first) logHistory(w, 'milestone', `Delivered ${venues[shop].name}`, `${name} · ${review.stars}/5★`)
-      if (review.stars >= 4) fulfillAwardedBids(w, shop, review.stars)
-      if (beforeGoal && w.income >= 100000) {
-        logHistory(w, 'milestone', 'Reached $1,000 in contracts', 'Earned across paid software deliveries.')
-        notice(w, 'Milestone reached! $1,000 earned in contracts.', 'career')
+      if (review.kind === 'harbor' && review.stars >= 4 && !w.awards.includes('harborCover')) {
+        w.awards.push('harborCover')
+        logHistory(w, 'milestone', 'First market at both bakery counters', 'Served Maple Street and North Dock from one shared stock of cake boxes.')
       }
+      if (review.first) logHistory(w, 'milestone', `Delivered ${venues[shop].name}`, `${name} · ${review.stars}/5★`)
       notice(
         w,
         name +
@@ -327,6 +333,10 @@ export function advanceTo(w: World, target: number, finishLine = false) {
           (promotion ? ' · +1 reputation' : ''),
         'money',
       )
+    }
+    if (beforeGoal && w.income >= 100000) {
+      logHistory(w, 'milestone', 'Reached $1,000 in contracts', 'Earned across paid software deliveries.')
+      notice(w, 'Milestone reached! $1,000 earned in contracts.', 'career')
     }
     if (w.minute % DAY === 0) bill(w)
     if (onFloor && (!w.freight.active || (w.freight.active.floor.jam && !finishLine))) break
@@ -391,7 +401,7 @@ export function applyCommand(w: World, c: Command): Outcome {
       }
       const dry = c.action === 'dryRun'
       const run = executeCompanyOps(w, dry)
-      return ok(run.error ? run.error : (dry ? 'Dry run · ' : 'Applied · ') + run.summary)
+      return run.error ? fail(run.error) : ok((dry ? 'Dry run · ' : 'Applied · ') + run.summary)
     }
     case 'bid':
       return submitBid(w, c.id, c.discount)
@@ -401,7 +411,9 @@ export function applyCommand(w: World, c: Command): Outcome {
       const cost = w.skills.Orchestration >= 40 ? 4 : 6
       if (!w.plans.includes('pro') || !slotFree(w, 'pro') || w.credits.pro < cost)
         return fail(`Implementer needs a free slot and ${cost} credits.`)
+      if (w.studio.active || w.freight.active || w.dispatch.active) return fail('Finish your shift first.')
       const target = c.shop
+      if (!isDispatch(target) && !unlocked(w, target)) return fail('Choose an available project.')
       const { program, note } = generateAgentDraft(target)
       w.credits.pro -= cost
       if (isDispatch(target)) w.dispatch.routes[target].draft = program
@@ -452,6 +464,7 @@ export function applyCommand(w: World, c: Command): Outcome {
       return ok('Shops will review this rate at midnight.')
     }
     case 'speed':
+      if (c.speed && w.dispatch.active?.board.jam) return fail('Clear the staging jam in Studio first.')
       if (![0, 1, 4, 16].includes(c.speed)) return fail('Invalid clock speed.')
       w.speed = c.speed
       return ok()
@@ -479,7 +492,7 @@ export function applyCommand(w: World, c: Command): Outcome {
     case 'plan': {
       const a = c.agent
       if (a === 'free') return fail('Generalist is included.')
-      if (w.studio.active?.agent === a || w.freight.active?.agent === a)
+      if (w.studio.active?.agent === a || w.freight.active?.agent === a || w.dispatch.active?.agent === a)
         return fail('This agent is on duty until the shift ends.')
       if (w.plans.includes(a)) {
         if (w.studio.onCall === a) delete w.studio.onCall

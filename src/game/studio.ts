@@ -1,3 +1,4 @@
+import { isDispatch, type DispatchId } from './dispatch'
 import { warehouseStarter, warehouseVenues, warehouses, isWarehouse } from './warehouseCatalog'
 import { shiftTerms, extraDemand, type ShiftKind } from './community'
 import {
@@ -25,6 +26,7 @@ import { agents, day, devices, money } from './content'
 import { executeBlocks, starter, validProgram, replies } from './blocks'
 import type { Block, Counter, Execution, Program, Ticket } from './blocks'
 import type { Agent, Device, World } from './types'
+import { fulfillAwardedBids } from './rival'
 import { copy } from './runtime'
 import { usage, slotFree } from './systems'
 
@@ -32,6 +34,7 @@ export const checkoutShops = ['C01', 'C04', 'C05'] as const
 export const regularShops = ['C01', 'theater', 'C04', 'C05', 'inbox'] as const
 export const shops = [...regularShops, ...warehouses] as const
 export type Shop = (typeof shops)[number]
+export type StudioTarget = Shop | DispatchId | 'ops'
 export type Rig = Device | 'cloud'
 export const venues = {
   ...software,
@@ -61,7 +64,7 @@ export const venues = {
     waves: [2, 3, 1, 2, 3, 2],
     fee: 9500,
     note: 'When I sell two boxes I still get paid for one. Can you fix the till?',
-    terms: '$4 per box. Fill the entire order or tell them it’s sold out. Never charge for a declined order.',
+    terms: 'Boxes cost $4 each, or $6 for premium orders. Fill the whole order or decline without charging.',
   },
   C04: {
     title: 'Bike rentals',
@@ -134,6 +137,7 @@ export interface Review {
   kind?: ShiftKind
   update?: boolean
   bonus?: number
+  bid?: number
   changeTitle?: string
   first?: boolean
   shop: Shop
@@ -184,7 +188,7 @@ export interface StudioApp {
 }
 export interface Studio {
   onCall?: Agent
-  modules: { name: string; shop: Shop; blocks: Block[] }[]
+  modules: { name: string; shop: StudioTarget; blocks: Block[] }[]
   audience: Audience
   spotlight?: Spotlight
   lastEvent?: string
@@ -199,7 +203,7 @@ export type StudioCommand =
   | { type: 'maintenance'; shop: Shop; agent: Agent }
   | { type: 'updateJob'; shop: Shop }
   | { type: 'passJob'; shop: Shop }
-  | { type: 'storeBlocks'; shop: Shop; name: string; blocks: Block[] }
+  | { type: 'storeBlocks'; shop: StudioTarget; name: string; blocks: Block[] }
   | { type: 'forgetBlocks'; shop: Shop; name: string }
   | { type: 'license'; shop: Shop; host: LicenseHost | null; lanes?: number }
   | { type: 'script'; shop: Shop; program: Program }
@@ -285,10 +289,21 @@ export const isPatched = (w: World) =>
 
 export function studioCommand(w: World, c: StudioCommand) {
   const { active, apps } = w.studio
+  if (c.type === 'storeBlocks') {
+    if (c.shop !== 'ops' && !isDispatch(c.shop) && (!shops.includes(c.shop) || !unlocked(w, c.shop)))
+      return 'Complete a prerequisite on the job board first.'
+    const name = c.name.trim()
+    if (!name || name.length > 32 || !c.blocks.length || !validProgram({ order: c.blocks, return: [] }))
+      return 'Choose a name and a valid stack.'
+    if (w.studio.modules.length >= 32) return 'Your library holds 32 stacks. Remove one to make space.'
+    if (w.studio.modules.some((m) => m.name === name)) return 'Choose a different stack name.'
+    w.studio.modules.unshift({ name, shop: c.shop, blocks: copy(c.blocks) })
+    return ''
+  }
   const app = apps[c.shop]
   if (!shops.includes(c.shop) || !unlocked(w, c.shop))
     return 'Complete a prerequisite on the job board first.'
-  if (isWarehouse(c.shop) && c.type !== 'script' && c.type !== 'storeBlocks' && c.type !== 'forgetBlocks')
+  if (isWarehouse(c.shop) && c.type !== 'script' && c.type !== 'forgetBlocks')
     return 'Open the warehouse floor to manage this contract.'
   if (c.type === 'maintenance') {
     const event = w.studio.spotlight
@@ -306,15 +321,6 @@ export function studioCommand(w: World, c: StudioCommand) {
     event.covered = c.agent
     return ''
   }
-  if (c.type === 'storeBlocks') {
-    const name = c.name.trim()
-    if (!name || name.length > 32 || !c.blocks.length || !validProgram({ order: c.blocks, return: [] }))
-      return 'Choose a name and a valid stack.'
-    if (w.studio.modules.length >= 32) return 'Your library holds 32 stacks. Remove one to make space.'
-    if (w.studio.modules.some((m) => m.name === name)) return 'Choose a different stack name.'
-    w.studio.modules.unshift({ name, shop: c.shop, blocks: copy(c.blocks) })
-    return ''
-  }
   if (c.type === 'forgetBlocks') {
     w.studio.modules = w.studio.modules.filter((m) => m.name !== c.name)
     return ''
@@ -326,7 +332,7 @@ export function studioCommand(w: World, c: StudioCommand) {
     return ''
   }
   if (c.type === 'updateJob') {
-    if (active || w.freight.active || !updateReady(w, c.shop)) return 'This update is unavailable.'
+    if (active || w.freight.active || w.dispatch.active || !updateReady(w, c.shop)) return 'This update is unavailable.'
     const draft = app.draft
     app.draft = app.otherDraft ?? copy(app.accepted!)
     app.otherDraft = draft
@@ -378,7 +384,7 @@ export function studioCommand(w: World, c: StudioCommand) {
     w.speed = 16
     return ''
   }
-  if (active || w.freight.active) return 'Finish the current shift first.'
+  if (active || w.freight.active || w.dispatch.active) return 'Finish the current shift first.'
   if (!app.draft.order.length) return 'Add blocks to the first event before starting a shift.'
   if (eventName(c.shop, 'return') && !app.draft.return.length)
     return 'Add blocks to the second script before starting a shift.'
@@ -532,7 +538,9 @@ function customer(batch: Batch, shift: number): Ticket {
         : []
   const quantity = samples[i] ?? 1 + (variant % (s === 'C05' ? 7 : p.revision > 1 ? 4 : 3))
   const price = batch.edition && (i + shift) % 2 === 0 ? venues[s].premium : venues[s].price
-  return { name: names[(i + shift * 3) % names.length], quantity, price, event: 'order', paid: 0 }
+  const customerName = names[(i + shift * 3) % names.length]
+  const name = batch.kind === 'harbor' ? (price === venues.C01.premium ? 'Harbor' : 'Maple') + ' · ' + customerName : customerName
+  return { name, quantity, price, event: 'order', paid: 0 }
 }
 function rating(fee: number, served: number, assisted: number, count: number) {
   const quality = (served + assisted * 0.65) / count
@@ -570,7 +578,9 @@ export function reviewFor(b: Batch, at: number, reward = 0): Review {
   const income = stars < 4 ? 0 : rated.income + bonus
   const missed = b.records.find((r) => r.status === 'missed')
   const comment =
-    blocker >= 0
+    b.kind === 'harbor' && served === count
+      ? 'Both tills agreed. I kept a box from the first truck for you. — Mara'
+    : blocker >= 0
       ? 'Delivery blocked · ' + b.records[blocker].detail
       : missed
         ? missed.input.name + ' · ' + missed.detail
@@ -665,6 +675,11 @@ export function runWave(w: World): Review | undefined {
       app.updating = false
     }
   }
+  const bid = fulfillAwardedBids(w, b.shop, result.stars)
+  if (bid) {
+    result.bid = bid
+    result.income += bid
+  }
   if (b.edition) app.rushNet += result.income - result.cost
   else app.regularNet += result.income - result.cost
   app.report = result
@@ -700,7 +715,7 @@ export function traffic(w: World, shop: Shop, date: number, revision: number) {
   const plan = forecast(shop, date % 3 === 0, revision)
   const special = w.studio.spotlight
   const event = special?.shop === shop && special.due === date ? special : undefined
-  const extra = shop === 'inbox' ? w.studio.audience.shops - 1 : extraDemand(w, shop)
+  const extra = shop === 'inbox' ? w.studio.audience.shops - 1 : extraDemand(w, shop, date)
   const multiplier = event && !event.maintenance ? 3 : 1
   const waves = plan.waves.map((n) => (n + extra) * multiplier)
   const peak = Math.max(...waves)

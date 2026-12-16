@@ -33,7 +33,6 @@
   import { workingPolicy } from './game/expansion'
   import { usage } from './game/systems'
   import { game, type View } from './session.svelte'
-  import Studio from './ui/studio/Studio.svelte'
   import Home from './ui/Home.svelte'
   import Jobs from './ui/Jobs.svelte'
 
@@ -53,6 +52,7 @@
   let alerts = $derived(
     Object.values(w.studio.apps).filter((app) => app.offer && !app.otherDraft).length + w.rival.bids.length,
   )
+  let visible = $state(!document.hidden)
   let companyInput = $state('')
   let panel = $state<HTMLDialogElement>()
   let upload = $state<HTMLInputElement>()
@@ -64,7 +64,7 @@
   })
   $effect(() => {
     const slots = keys(devices).reduce((sum, d) => sum + (w.owned.includes(d) ? usage(w, d).slots : 0), 0)
-    audio.syncAmbience(isRaining(w.minute, w.seed), slots, game.loaded && !game.drawer)
+    audio.syncAmbience(isRaining(w.minute, w.seed), slots, game.loaded && visible && !game.drawer)
   })
   onMount(() => {
     void game.init()
@@ -92,6 +92,9 @@
     return () => clearInterval(tick)
   })
 </script>
+
+<svelte:document onvisibilitychange={() => (visible = !document.hidden)} />
+<svelte:window onpointerdown={() => audio.unlock()} onkeydown={() => audio.unlock()} />
 
 {#if game.loaded}
   <header>
@@ -171,9 +174,16 @@
     </nav>
     <main class:bench={game.view === 'Studio'}>
       {#if game.view === 'Workspace'}<Home />
-      {:else if game.view === 'Studio'}{#key game.world.seed + game.target + (game.target === 'ops' || isDispatch(game.target) ? 0 : workingPolicy(w.studio.apps[game.shop]).revision)}<Studio
-            target={game.target}
-          />{/key}
+      {:else if game.view === 'Studio'}
+        {#await import('./ui/studio/Studio.svelte')}
+          <p role="status">Opening Studio…</p>
+        {:then module}
+          {#key game.world.seed + game.target + (game.target === 'ops' || isDispatch(game.target) ? 0 : workingPolicy(w.studio.apps[game.shop]).revision)}
+            <module.default target={game.target} />
+          {/key}
+        {:catch}
+          <p role="alert">Studio couldn’t load. Reopen Studio or reload to try again.</p>
+        {/await}
       {:else if game.view === 'Jobs'}<Jobs />
       {:else if game.view === 'Operations'}<Operations />
       {:else}<Career />{/if}

@@ -38,7 +38,7 @@
             </small>{/if}
         </div>
         {#if l}<span class="cash">{money(liveIncome(w, shop))} tonight</span>{/if}
-        <button disabled={!!w.studio.active || !!w.freight.active} onclick={() => game.open(shop, 'income')}>
+        <button disabled={!!w.dispatch.active || !!w.studio.active || !!w.freight.active} onclick={() => game.open(shop, 'income')}>
           {l ? 'Manage line' : 'Choose hosting'}
         </button>
       </div>

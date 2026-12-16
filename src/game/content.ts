@@ -80,6 +80,6 @@ export const skills: Record<Skill, string> = {
   Web: 'Rent cloud capacity for $4 per slot instead of $5. Master compound routing & checkout logic.',
   Data: 'Test a full regular shift for free and sort code bugs first. Master modulo & helper routines.',
   Operations: 'Waive power for your first host machine and master automated Midnight Company Ops.',
-  Orchestration: 'All agents rescue requests for 1 credit and unlock Implementer block drafting.',
+  Orchestration: 'All agents rescue requests for 1 credit and Implementer drafts cost 4 credits instead of 6.',
   Business: 'Earn $45 on emergency callouts and sharpen competitive bidding against Westbridge.',
 }

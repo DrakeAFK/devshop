@@ -26,7 +26,7 @@
           {i === 0 ? 'Van 1 + Batching · Tight pastry deadlines' : 'Heavy 14–20 kg crates · Multi-zone fuel trade-offs'} · {spec.count} orders
         </small>
         <small>{spec.brief}</small>
-        {#if state.best}<small class="gold">
+        {#if state.accepted && state.best && state.best.score.stars >= 4}<small class="gold">
             {state.best.score.stars}★ · Best margin {money(state.best.score.profit)} · {state.live ? 'Live' : 'Ready to publish'}
           </small>{/if}
       </div>
@@ -38,7 +38,7 @@
         disabled={!!w.studio.active || !!w.freight.active || (!!active && active.shop !== id)}
         onclick={() => game.open(id, 'practice')}
       >
-        {active?.shop === id ? 'Resume dispatch' : state.best ? 'Optimize' : 'Open route'}<ArrowRight size={15} />
+        {active?.shop === id ? 'Resume dispatch' : state.accepted ? 'Optimize' : 'Open route'}<ArrowRight size={15} />
       </button>
     </div>
   {/each}

@@ -33,14 +33,13 @@
     History,
   } from '@lucide/svelte'
   import Queue from './Queue.svelte'
-  import Drills from './Drills.svelte'
   let w = $derived(game.world)
   let dailyAgents = $derived(w.plans.reduce((n, a) => n + agents[a].cost, 0))
   let loftDaily = $derived(w.decor.includes('loft') ? (decorItems.loft.daily ?? 0) : 0)
   let weekly = $derived(7700 + 7 * (dailyAgents + loftDaily))
   let bills = $derived(Math.floor((day(w.minute) - 1) / 7) * 7 + 8)
   let comparing = $derived(
-    !w.studio.active && !w.freight.active && (game.entry === 'shift' || game.entry === 'rush'),
+    !w.studio.active && !w.freight.active && !w.dispatch.active && game.target === game.shop && (game.entry === 'shift' || game.entry === 'rush'),
   )
   let peak = $derived(
     isWarehouse(game.shop)
@@ -48,6 +47,7 @@
       : forecast(game.shop, game.entry === 'rush', workingPolicy(w.studio.apps[game.shop]).revision).peak,
   )
   let tab = $state('Equipment')
+  let allHistory = $state(false)
   const practice = {
     Web: 'Deliver the theater or your own quote inbox.',
     Data: 'Deliver a checkout or meet a warehouse performance target.',
@@ -236,7 +236,7 @@
                 {a === 'review'
                   ? 'Test regular and rush drafts or look for the toughest warehouse run in the next week. Each check costs 8 credits.'
                   : a === 'pro'
-                    ? 'Handles two simultaneous overflows. Clears warehouse jams for fewer credits.'
+                    ? 'Drafts editable starter programs for 6 credits, or 4 with Orchestration. Handles two simultaneous overflows.'
                     : 'Covers one mistake or overflow per group. Can clear warehouse jams and prepare backup routes.'}
               </small><small>
                 {w.credits[a]}/{agent.credits} credits · up to {agent.slots} rescues per group · {a ===
@@ -345,7 +345,13 @@
         {/each}
       </div>
     </section>
-    <Drills />
+    {#await import('./Drills.svelte')}
+      <p role="status">Loading drills…</p>
+    {:then module}
+      <module.default />
+    {:catch}
+      <p role="alert">Drills couldn’t load. Reopen Skills or reload to try again.</p>
+    {/await}
     <p>Learn by doing paid work, pass engineering drills above, or study each lesson once for 20 XP.</p>
     <section>
       {#each keys(skills) as skill}
@@ -377,7 +383,7 @@
       <section class="pad">
         <h2><History size={17} /> {w.company} chronicle</h2>
         <small>Milestones, acquisitions, and turning points from this career.</small>
-        {#each w.history.slice(0, 18) as ev}
+        {#each w.history.slice(0, allHistory ? w.history.length : 8) as ev}
           <div class="line row wrap">
             <span class="meta">{stamp(ev.at)}</span>
             <div class="grow">
@@ -386,6 +392,11 @@
             </div>
           </div>
         {/each}
+        {#if w.history.length > 8}
+          <button class="link" onclick={() => (allHistory = !allHistory)}>
+            {allHistory ? 'Show recent events' : 'Show all ' + w.history.length + ' events'}
+          </button>
+        {/if}
       </section>
     {/if}
   {/if}

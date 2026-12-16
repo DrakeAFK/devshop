@@ -124,6 +124,7 @@ export const shiftLabels = {
   update: 'Expansion',
   stress: 'First rush',
   support: 'Support',
+  harbor: 'Harbor counter',
   retry: 'Retest',
 }
 export type ShiftKind = keyof typeof shiftLabels
@@ -131,6 +132,7 @@ export type ShiftKind = keyof typeof shiftLabels
 function amount(fee: number, kind: ShiftKind, busy: boolean, trusted: boolean) {
   // Expansions pay their quoted offer, never a second copy of the development fee.
   if (kind === 'update' || kind === 'retry') return 0
+  if (kind === 'harbor') return 7500
   if (kind === 'development') return fee
   const percent = kind === 'stress' ? 50 : (busy ? 40 : 24) + (trusted ? 4 : 0)
   return Math.round((fee * percent) / 10000) * 100
@@ -147,7 +149,7 @@ const supportReason: Record<Neighbor, string> = {
 export function validShift(b: Batch) {
   if (!localShop(b.shop)) return false
   const base = forecast(b.shop, false, b.policy.revision).fee
-  if (!b.kind) return false
+  if (!b.kind || (b.kind === 'harbor' && (b.shop !== 'C01' || !b.edition))) return false
   if (!Object.hasOwn(shiftLabels, b.kind) || (b.kind === 'update') !== !!b.update) return false
   return [true, false].some((trusted) => amount(base, b.kind!, !!b.edition, trusted) === b.fee)
 }
@@ -179,6 +181,8 @@ export function shiftTerms(w: World, s: Shop, busy: boolean) {
   const spotlight = w.studio.spotlight?.shop === s ? w.studio.spotlight : undefined
   if (busy && !market && !spotlight && !missed)
     return quote('retry', 'No rush expected. Check regular support or run a retest.')
+  if (s === 'C01' && busy && market && w.awards.includes('branch2'))
+    return quote('harbor', 'Mara needs both tills for market day. Maple sells $4 boxes and the harbor sells $6 boxes from the same stock.')
   let reason = localShop(s) ? supportReason[s] : ''
   if (missed) reason = missed + ' missed requests. Cover the recovery shift.'
   else if (market) reason = 'Cover the next market opening.'
@@ -231,10 +235,11 @@ function grown(w: World, s: Neighbor) {
 }
 
 // New business appears on the *next* night. The same demand drives both the plan and settlement.
-export function extraDemand(w: World, s: Shop) {
+export function extraDemand(w: World, s: Shop, date?: number) {
   if (s === 'inbox' || !localShop(s)) return 0
   let extra = Number(grown(w, s))
   if (s === 'C01' && w.community.firstRoute) extra++
+  if (s === 'C01' && date && date % 3 === 0 && w.awards.includes('branch2')) extra++
   if (s === 'C01' && w.dispatch.routes.morningRun.accepted) extra++
   if (s === 'theater' && grown(w, 'C01')) extra++
   if (s === 'C04' && grown(w, 'theater')) extra++
@@ -252,11 +257,12 @@ function write(w: World, from: Shop, title: string, text: string) {
 export function recordShift(w: World, r: Review) {
   if (!localShop(r.shop) || r.stars < 4) return
   const c = w.community.clients[r.shop]
-  if (r.kind === 'support') {
+  const support = r.kind === 'support' || r.kind === 'harbor'
+  if (support) {
     c.supportDay = day(w.minute)
     c.covered++
   }
-  if (r.first || r.update || r.kind === 'support') c.trust = Math.min(5, c.trust + 1)
+  if (r.first || r.update || support) c.trust = Math.min(5, c.trust + 1)
   if (r.first) write(w, r.shop, 'First delivery', firstNote[r.shop])
   if (r.update)
     write(
@@ -269,16 +275,19 @@ export function recordShift(w: World, r: Review) {
 
 // Called after all sites settle. Traffic gains cannot affect later sites in the same billing pass.
 export function closeDistrict(w: World) {
-  const notes: string[] = []
+  const notes: { title: string; text: string }[] = []
+  function announce(from: Shop, subject: string, text: string, title: string) {
+    write(w, from, subject, text)
+    notes.push({ title, text })
+  }
   if (w.studio.audience.shops === 12 && !w.awards.includes('fullMarket')) {
     w.awards.push('fullMarket')
-    write(
-      w,
+    announce(
       'inbox',
       'All twelve shops',
       'Every shop in Riverside chose your inbox. Westbridge will keep competing for renewals.',
+      'Product developer · All twelve shops chose your inbox.',
     )
-    notes.push('Product developer · All twelve shops chose your inbox.')
   }
   for (const s of regularShops) {
     const live = w.studio.apps[s].license
@@ -298,19 +307,17 @@ export function closeDistrict(w: World) {
       client.trust = Math.max(0, client.trust - 1)
     }
     if (!before && grown(w, s)) {
-      write(w, s, growth[s].title, growth[s].text)
-      notes.push(venues[s].name + ' · ' + growth[s].title)
+      announce(s, growth[s].title, growth[s].text, venues[s].name + ' · ' + growth[s].title)
     }
   }
   if (!w.community.firstRoute && grown(w, 'C01') && w.studio.apps.sort.accepted) {
     w.community.firstRoute = true
-    write(
-      w,
+    announce(
       'sort',
       'Maple Street pickup',
       'That sorter you fixed is clearing space on the morning truck. Mara’s taking orders from across town now. Expect one extra customer per group at the bakery.',
+      'North Dock Logistics now carries Maple Street orders.',
     )
-    notes.push('North Dock Logistics now carries Maple Street orders.')
   }
   if (
     !w.awards.includes('branch2') &&
@@ -318,13 +325,12 @@ export function closeDistrict(w: World) {
     w.community.firstRoute
   ) {
     w.awards.push('branch2')
-    write(
-      w,
+    announce(
       'C01',
       'Second counter by the harbor',
-      'We opened a weekend pastry counter near North Dock! Morning crates go straight through your routes now. — Mara',
+      'Remember those two boxes that rang up as one? We just sold our 75th order. The morning truck brings fresh boxes to our new counter at North Dock. Come run both tills before market day if you like.',
+      'Maple Street Bakery opened a market counter at North Dock.',
     )
-    notes.push('Maple Street Bakery opened a weekend counter at North Dock.')
   }
   return notes
 }

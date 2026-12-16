@@ -1,16 +1,27 @@
-import { executeBlocks, type Frame, type OpsAction, type OpsSensor, type Program } from './blocks'
-import { agents, day, decorItems } from './content'
+import {
+  executeBlocks,
+  opsActions,
+  opsSensors,
+  validTrace,
+  type Frame,
+  type OpsAction,
+  type OpsSensor,
+  type Program,
+} from './blocks'
+import { agents, day, decorItems, devices } from './content'
 import { copy } from './runtime'
-import { dispatchHostCapacity, dispatchScenarios } from './dispatchCareer'
-import { forecast, hosting, licenseLanes, projection, regularShops, studioCommand, traffic } from './studio'
-import { usage } from './systems'
+import { dispatchScenarios, dispatchIds } from './dispatchCareer'
+import { hosting, projection, regularShops, studioCommand, traffic, venues, type LicenseHost } from './studio'
+import { slotFree, usage } from './systems'
 import type { Device, World } from './types'
 import { scenarios } from './warehouse'
-import { hostCapacity, warehouses } from './warehouseCareer'
+import { warehouses } from './warehouseCareer'
+import { maintenanceCredits } from './expansion'
 import { notice } from './world'
 
 export interface OpsRun {
   at: number
+  moves?: string[]
   actions: OpsAction[]
   summary: string
   trace: Frame[]
@@ -95,12 +106,12 @@ export function opsSnapshot(w: World): Record<OpsSensor, number> {
     if (live.last && live.last.score.stars < 4) missedApps++
   }
 
-  for (const [id, site] of Object.entries(w.dispatch.routes)) {
-    const live = site.live
+  for (const id of dispatchIds) {
+    const live = w.dispatch.routes[id].live
     if (!live) continue
     if (live.host === 'cloud') {
       cloudApps++
-      cloudBillCents += dispatchScenarios[id as keyof typeof dispatchScenarios].peak * 140
+      cloudBillCents += dispatchScenarios[id].peak * 140
     }
     if (live.last && live.last.score.stars < 4) missedApps++
   }
@@ -119,84 +130,70 @@ export function opsSnapshot(w: World): Record<OpsSensor, number> {
     freeSlots,
     cloudApps,
     missedApps,
-    maintenanceDue: w.studio.spotlight?.maintenance && !w.studio.spotlight.covered ? 1 : 0,
+    maintenanceDue:
+      w.studio.spotlight?.maintenance &&
+      !w.studio.spotlight.covered &&
+      w.studio.apps[w.studio.spotlight.shop].license &&
+      w.studio.apps[w.studio.spotlight.shop].license?.host !== 'client'
+        ? 1
+        : 0,
     marketTomorrow: tomorrow % 3 === 0 ? 1 : 0,
     proCredits: w.credits.pro,
     reviewCredits: w.credits.review,
   }
 }
 
-function runAction(w: World, action: OpsAction, sensors: Record<OpsSensor, number>, dryRun: boolean): string {
+// Only move the running release. Calling publish here could deploy newer work without consent.
+function managedApps(w: World) {
+  const apps: { live: { host: LicenseHost; lanes: number }; title: string; needed: number }[] = []
+  const tomorrow = day(w.minute) + 1
+  for (const shop of regularShops) {
+    const live = w.studio.apps[shop].license
+    if (!live || live.host === 'client') continue
+    const needed = traffic(w, shop, tomorrow, live.policy.revision).peak
+    apps.push({ live, title: venues[shop].title, needed })
+  }
+  for (const shop of warehouses) {
+    const live = w.freight.sites[shop].live
+    if (!live || live.host === 'client') continue
+    apps.push({ live, title: scenarios[shop].title, needed: scenarios[shop].peak })
+  }
+  for (const id of dispatchIds) {
+    const live = w.dispatch.routes[id].live
+    if (!live || live.host === 'client') continue
+    apps.push({ live, title: dispatchScenarios[id].title, needed: dispatchScenarios[id].peak })
+  }
+  return apps
+}
+
+function runAction(
+  w: World,
+  action: OpsAction,
+  sensors: Record<OpsSensor, number>,
+  moves: string[],
+  dryRun: boolean,
+): string {
   switch (action) {
-    case 'packOwned': {
-      let moved = 0
-      for (const s of regularShops) {
-        const l = w.studio.apps[s].license
-        if (!l || l.host !== 'cloud') continue
-        const needed = traffic(w, s, day(w.minute) + 1, l.policy.revision).peak
-        const host = ownOrder.find((d) => w.owned.includes(d) && licenseLanes(w, s, d) >= needed)
-        if (host && !studioCommand(w, { type: 'license', shop: s, host })) moved++
-      }
-      for (const s of warehouses) {
-        const site = w.freight.sites[s]
-        if (!site.live || site.live.host !== 'cloud') continue
-        const needed = scenarios[s].peak
-        const host = ownOrder.find((d) => w.owned.includes(d) && hostCapacity(w, s, d) >= needed)
-        if (host) {
-          site.live.host = host
-          site.live.lanes = needed
-          moved++
-        }
-      }
-      for (const id of Object.keys(w.dispatch.routes) as (keyof typeof dispatchScenarios)[]) {
-        const site = w.dispatch.routes[id]
-        if (!site.live || site.live.host !== 'cloud') continue
-        const needed = dispatchScenarios[id].peak
-        const host = ownOrder.find((d) => w.owned.includes(d) && dispatchHostCapacity(w, id, d) >= needed)
-        if (host) {
-          site.live.host = host
-          site.live.lanes = needed
-          moved++
-        }
-      }
-      return moved ? `Packed ${moved} app(s) onto owned hardware` : 'No cloud apps fit on owned hardware'
-    }
+    case 'packOwned':
     case 'burstCloud': {
       let moved = 0
-      const tomorrow = day(w.minute) + 1
-      for (const s of regularShops) {
-        const l = w.studio.apps[s].license
-        // Respect apps intentionally handed off to client hosting; only burst self-hosted managed apps.
-        if (!l || l.host === 'cloud' || l.host === 'client') continue
-        const needed = Math.max(
-          forecast(s, tomorrow % 3 === 0, l.policy.revision).peak,
-          traffic(w, s, tomorrow, l.policy.revision).peak,
-        )
-        const missed = l.receipts.some((r) => r.status === 'missed')
-        if ((missed || l.lanes < needed) && !studioCommand(w, { type: 'license', shop: s, host: 'cloud' }))
-          moved++
-      }
-      for (const s of warehouses) {
-        const site = w.freight.sites[s]
-        if (!site.live || site.live.host === 'cloud' || site.live.host === 'client') continue
-        if (site.live.lanes < scenarios[s].peak || (site.live.last && site.live.last.score.stars < 4)) {
-          site.live.host = 'cloud'
-          site.live.lanes = scenarios[s].peak
-          moved++
+      for (const { live, title, needed } of managedApps(w)) {
+        if (action === 'packOwned') {
+          if (live.host !== 'cloud') continue
+          const host = ownOrder.find((d) => w.owned.includes(d) && hosting(w, d, needed).lanes >= needed)
+          if (!host) continue
+          live.host = host
+        } else {
+          if (live.host === 'cloud' || live.lanes >= needed) continue
+          live.host = 'cloud'
         }
+        live.lanes = needed
+        const name = live.host === 'cloud' ? 'Cloud' : devices[live.host].name
+        moves.push(`${title} → ${name} · ${needed} slots`)
+        moved++
       }
-      for (const id of Object.keys(w.dispatch.routes) as (keyof typeof dispatchScenarios)[]) {
-        const site = w.dispatch.routes[id]
-        if (!site.live || site.live.host === 'cloud' || site.live.host === 'client') continue
-        if (
-          site.live.lanes < dispatchScenarios[id].peak ||
-          (site.live.last && site.live.last.score.stars < 4)
-        ) {
-          site.live.host = 'cloud'
-          site.live.lanes = dispatchScenarios[id].peak
-          moved++
-        }
-      }
+      if (action === 'packOwned')
+        return moved ? `Packed ${moved} app(s) onto owned hardware` : 'No cloud apps fit on owned hardware'
       return moved ? `Burst ${moved} self-hosted app(s) to cloud` : 'No self-hosted apps needed cloud burst'
     }
     case 'backup': {
@@ -208,7 +205,9 @@ function runAction(w: World, action: OpsAction, sensors: Record<OpsSensor, numbe
         'pro',
         'free',
       ]
-      const candidate = candidates.find((a) => w.plans.includes(a))
+      const candidate = candidates.find(
+        (a) => w.plans.includes(a) && slotFree(w, a) && w.credits[a] >= maintenanceCredits,
+      )
       if (!candidate) return 'No agent available for backup'
       const err = studioCommand(w, { type: 'maintenance', shop: event.shop, agent: candidate })
       return err ? `Backup skipped: ${err}` : `Prepared maintenance backup via ${agents[candidate].name}`
@@ -242,11 +241,16 @@ export function executeCompanyOps(w: World, dryRun = false): OpsRun {
   )
   const target = dryRun ? copy(w) : w
   const unique = [...new Set(exec.opsActions)]
+  const moves: string[] = []
   const notes = exec.error
     ? [exec.error]
-    : unique.map((action) => runAction(target, action, sensors, dryRun))
+    : unique.map((action) => runAction(target, action, sensors, moves, dryRun))
   const afterSnap = opsSnapshot(target)
+  const desk = usage(target, target.dev)
+  if (moves.length && (desk.slots >= desk.maxSlots || desk.ram >= desk.maxRam))
+    moves.push(`${devices[target.dev].name} has no space left for paid shifts.`)
   const run: OpsRun = {
+    moves,
     at: w.minute,
     actions: exec.opsActions,
     summary: notes.length ? notes.join(' · ') : 'No ops actions triggered.',
@@ -257,11 +261,11 @@ export function executeCompanyOps(w: World, dryRun = false): OpsRun {
     ...(exec.error ? { error: exec.error } : {}),
     sensors,
   }
-  w.ops.lastRun = run
   if (!dryRun) {
+    w.ops.lastRun = run
     w.ops.runs++
     if (exec.error) notice(w, 'Company Ops error · ' + exec.error, 'alert')
-    else if (notes.length) notice(w, 'Company Ops · ' + run.summary, 'work')
+    else if (moves.length) notice(w, 'Company Ops · ' + moves.join(' · '), 'work')
   }
   return run
 }
@@ -273,11 +277,19 @@ export function validOps(o: OpsState) {
     typeof o.enabled === 'boolean' &&
     Number.isSafeInteger(o.runs) &&
     o.runs >= 0 &&
-    (!lr ||
+    (lr === undefined ||
       (Number.isSafeInteger(lr.at) &&
-        Number.isSafeInteger(lr.cycles) &&
+        (lr.moves === undefined ||
+          (Array.isArray(lr.moves) && lr.moves.every((m) => typeof m === 'string'))) &&
+        validTrace(lr.trace) &&
+        lr.cycles === lr.trace.length &&
         Array.isArray(lr.actions) &&
-        Array.isArray(lr.trace) &&
+        lr.actions.length <= lr.cycles &&
+        lr.actions.every((a) => typeof a === 'string' && Object.hasOwn(opsActions, a)) &&
+        [lr.cloudBefore, lr.cloudAfter].every(Number.isSafeInteger) &&
+        !!lr.sensors &&
+        opsSensors.every((k) => Number.isSafeInteger(lr.sensors[k])) &&
+        (lr.error === undefined || typeof lr.error === 'string') &&
         typeof lr.summary === 'string'))
   )
 }

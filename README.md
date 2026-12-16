@@ -19,7 +19,7 @@ For a phone on the same Wi-Fi, use `npm run dev -- --host` and open Vite’s Net
 
 ## Start a career
 
-This build uses schema 4 in IndexedDB `devshop-v4`. Earlier saves remain untouched in their prior browser databases. Always opens to **Workspace** unless `#studio` is appended to the URL.
+This build uses schema 4 in IndexedDB `devshop-v4`. Earlier saves remain untouched in their prior browser databases. The game opens to **Workspace** unless `#studio` is appended to the URL.
 
 - **Maple Street Bakery** starts on your job board in **Workspace**. Two $4 boxes just cost the customer $4. Inspect the highlighted Charge block, try another value and watch the receipt. **Watch run** steps through the recorded decisions (with instruction cycle counts). The first perfect shift pays $95.
 - **Studio** lets you drag blocks or tap a plus to insert above a block. Tap a grip and then a gap to move a stack. Use `+ and/or` for compound conditions, `%` modulo in Calculate, and the optional **Helper (`fn`) + Call helper** subroutine tab for reusable logic. Library saves reusable stacks. When an **Implementer** plan is active, you can ask them for an editable starting draft to inspect and debug. Undo reverses edits in the current session.
@@ -43,15 +43,31 @@ Use **Setup** to test a computer, staging rails, a laser scanner or powered lift
 
 Line profit belongs to North Dock. You earn the quoted fee and any efficiency bonus at 4★ or better. Publish for a share of nightly profit. On the two larger lines, beat Westbridge Systems on three 4★ nights to raise the share by two percentage points. Operations shows previous results. A missed shipment can become paid recovery work.
 
-## Riverside Delivery Dispatch & Internal Tools
+## Riverside Delivery Dispatch
 
-- **Delivery Dispatch (`Jobs → Riverside Delivery Dispatch`)** puts your visual blocks in charge of two vans and an express bike courier across Riverside’s three zones (**Morning Bakery & Café Run** and **Harbor Freight Dispatch**). Balance Van 1’s 12 kg limit against Van 2’s 28 kg capacity, stage (`Hold`) compatible stops to batch trips and save fuel, rent or buy **Cargo Racks**, **Route Optimizer**, and **Hybrid Vans**, compare head-to-head against **Westbridge Dispatch**, and publish for a share of nightly route profit.
-- **Internal Tools (`Operations → Company Ops` or `Studio → Company Ops`)** lets you optionally automate your own business using the exact same visual block VM. Read live company sensors (`cash`, `dailyBurn`, `cloudBill`, `freeSlots`, `maintenanceDue`, `marketTomorrow`), run a **Dry run (plan)** to preview trace & cloud savings, apply once, or enable automatic execution at midnight.
-- **Workspace, Career & Westbridge Systems:** Name your company on Workspace, keep your original Day 1 notebook visible when you upgrade, customize your bench in **Market → Workspace** (desk fern, bias light, espresso machine, telemetry display, or lease the **Riverside Loft Office** for +2 server CPU slots & +8 GB cooling headroom at $25/day rent), toggle procedural Web Audio workshop ambience in the header, pass **Engineering Drills** in **Skills** for instant +40 XP, and compete transparently against **Westbridge Systems** on local bids that pay out when you deliver 4★ software in Studio.
+Open **Jobs → Riverside Delivery Dispatch**. Each order runs your controller. Send a van, call a bike courier or hold the order at the depot. Van 1 is fast and carries 12 kg. Van 2 carries 28 kg. Vans can pick up staged orders in the same zone. Use the order inspector to replay a decision with the original sensor readings, memory and variables.
+
+| Route | 4★ delivery target | First fee | One-time efficiency bonus |
+| --- | --- | --- | --- |
+| Morning Bakery & Café Run | 18/24 on time, including 4/6 rush, and $240 route profit | $195 | $55 at $345 profit |
+| Harbor Freight Dispatch | 26/34 on time, including 7/10 rush, and $360 route profit | $360 | $110 at $500 profit |
+
+- **Bikes** carry up to 16 kg. The first six trips on Morning Run or ten on Harbor cost $6.50 each. Further trips cost $22.50 each. Read `courierLeft` to check how many discounted trips remain.
+- **Plan run** lets you practice with different hardware, cargo racks, route optimization and hybrid vans. Compare your draft with Westbridge on the same load and equipment. Rentals last one shift. Only owned upgrades can run overnight.
+- **Jams** pause the clock unless an assigned agent can help. Clearing sends the two oldest staged orders by bike at the current rate. Orders too heavy for a bike expire. **Finish run** continues with the installed controller and clears any jams automatically.
+- **Hosting** pays 3% of route profit on the client’s machine or 10% on your hardware or cloud. Beat Westbridge’s profit with 4★ or better on three live nights to raise the managed share to 12% from the following night. Operations estimates the next payout using the installed controller. Cloud costs $1.40 per slot per night.
+
+## Running the business
+
+- **Westbridge Systems** competes for local work after your first delivery. Look for regular bids on market days and occasional approaches from unhappy clients. Jobs shows how your price, reputation, experience and Business skill affect the decision. Winning reserves a contract. Deliver a 4★ shift on the named project by the end of the stated day to collect. A retest qualifies.
+- **Company Ops** is optional. Program it in Studio to move installed releases, cover maintenance or pause paid agent plans. **Dry run** previews destinations, capacity warnings and changes to your cloud bill. Apply once or enable it at midnight after settlement. Client-hosted apps stay with the client.
+- **Workspace** lets you name your company and revisit its history in Skills. The original notebook stays on your desk when you upgrade. Market sells desk decorations and leases the Riverside Loft Office for $480 upfront and $25 a day. The loft adds two CPU slots and 8 GB of headroom to each server and rack.
+- **Skills** offers five short programming drills. Each first pass earns 40 XP and one reputation point. You can also study while other systems run.
 
 ## Life in Riverside
 
 - Visit buildings in **Workspace** after your first delivery. Read district mail, build trust and see how one client’s growth changes demand for another. Thirty live bakery sales and a certified sorter start a morning pickup.
+- After 75 live bakery sales and the morning pickup, Mara opens a second counter by North Dock. It brings extra market-day orders. Once you’ve proved the first rush and published the latest checkout, you can cover both tills the day before a market for up to $75. The $4 Maple Street boxes and $6 harbor boxes share stock. You can also leave the software running on its own.
 - Market days double base shop traffic every third day. Client hosting also brings returning work. Open an update from the last accepted version, park it or pass. The theater keeps its original rules. Complete the theater or bike rentals to meet the wholesale supplier.
 - **Market** sells a $140 notebook upgrade for six simultaneous requests, dedicated servers and a $3,500 rack for up to 48 requests. Owned hosting competes with paid work for resources. Gear can be sold for half price. Emergency repairs in Jobs give a no-cost way back from debt.
 - Run a **Quote inbox** subscription product from the start. Compete with Westbridge on pricing and reliability for up to twelve shops. Four subscribers can request staff reports.

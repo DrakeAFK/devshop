@@ -37,7 +37,7 @@
   <button
     class="full"
     class:primary={!!active}
-    disabled={!!w.studio.active}
+    disabled={!!w.dispatch.active || !!w.studio.active}
     onclick={() => game.open(shop, 'practice')}
   >
     {active ? 'Resume line' : 'Open warehouse'}{!active && offer.fee

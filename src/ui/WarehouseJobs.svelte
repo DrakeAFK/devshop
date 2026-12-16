@@ -42,7 +42,7 @@
       </div>
       <button
         class:primary={shop === 'sort' && !state.best}
-        disabled={!!w.studio.active || (!!active && active.shop !== shop)}
+        disabled={!!w.dispatch.active || !!w.studio.active || (!!active && active.shop !== shop)}
         onclick={() => game.open(shop, 'practice')}
       >
         {active?.shop === shop ? 'Resume line' : state.best ? 'Improve' : 'Open line'}<ArrowRight size={15} />

@@ -277,6 +277,10 @@
   min-width: 0;
   cursor: pointer;
 }
+.program .terms > select,
+.program .terms > .operand {
+  max-width: 100%;
+}
 .program select:hover,
 .program input:hover {
   background: #0a0e18;
@@ -322,6 +326,7 @@
   color: var(--text);
 }
 .terms {
+  min-width: 0;
   flex: 1;
   flex-wrap: wrap;
   gap: 5px;
@@ -679,6 +684,15 @@
   }
   .slot {
     height: 12px;
+  }
+  .program .op-ops > .brickFace {
+    flex-wrap: wrap;
+  }
+  .program .op-ops > .brickFace > .terms {
+    flex-basis: calc(100% - 30px);
+  }
+  .program .op-ops > .brickFace > .tools {
+    margin-left: auto;
   }
   .tools {
     gap: 0;

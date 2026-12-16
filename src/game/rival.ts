@@ -13,6 +13,7 @@ export interface RivalAccount {
   target: BidTarget
   satisfaction: number
   budget: number
+  nextBidDay?: number
 }
 
 export interface ContractBid {
@@ -41,6 +42,7 @@ export interface AwardedContract {
 }
 
 export interface RivalState {
+  lastTender?: string
   trust: number
   won: number
   lost: number
@@ -57,7 +59,13 @@ export function newRival(): RivalState {
     accounts: [
       { name: 'Harbor Press', sector: 'Order Counter', target: 'C01', satisfaction: 4, budget: 13500 },
       { name: 'Riverfront Grocer', sector: 'Quote Inbox', target: 'inbox', satisfaction: 3, budget: 19000 },
-      { name: 'East End Florist', sector: 'Morning Dispatch', target: 'morningRun', satisfaction: 4, budget: 18000 },
+      {
+        name: 'East End Florist',
+        sector: 'Morning Dispatch',
+        target: 'morningRun',
+        satisfaction: 4,
+        budget: 18000,
+      },
       { name: 'Midtown Auto', sector: 'Freight Line', target: 'freight', satisfaction: 3, budget: 24000 },
     ],
     bids: [],
@@ -79,7 +87,8 @@ const tenders: {
     client: 'Bridgeview Roasters',
     sector: 'Bakery & Café Run',
     title: 'Weekend Pastry & Bean Dispatch',
-    detail: 'Westbridge pitched a rigid schedule. Win the bid, then pass a 4★ Morning Run shift in Studio to deliver.',
+    detail:
+      'Westbridge pitched a rigid schedule. Win the bid, then pass a 4★ Morning Run shift in Studio to deliver.',
     target: 'morningRun',
     baseFee: 16500,
   },
@@ -88,7 +97,8 @@ const tenders: {
     client: 'Riverside Film Society',
     sector: 'Box Office',
     title: 'Guest Screening Certification',
-    detail: 'Needs a verified 4★ ticket booth run before opening night. Compete against Westbridge on trust and fee.',
+    detail:
+      'Needs a verified 4★ ticket booth run before opening night. Compete against Westbridge on trust and fee.',
     target: 'theater',
     baseFee: 14000,
   },
@@ -97,7 +107,8 @@ const tenders: {
     client: 'South Pier Marine',
     sector: 'Sorting Line',
     title: 'Priority Dock Sort Contract',
-    detail: 'Heavy parts arriving on the afternoon truck. Win the bid, then certify 4★ on Afternoon Freight to collect.',
+    detail:
+      'Heavy parts arriving on the afternoon truck. Win the bid, then certify 4★ on Afternoon Freight to collect.',
     target: 'freight',
     baseFee: 23000,
   },
@@ -106,7 +117,8 @@ const tenders: {
     client: 'Cedar Street Co-op',
     sector: 'Wholesale',
     title: 'Bulk Order & Return Audit',
-    detail: 'Westbridge overcharged on returns. Win the tender and deliver a clean 4★ Wholesale shift to take the account.',
+    detail:
+      'Westbridge overcharged on returns. Win the tender and deliver a clean 4★ Wholesale shift to take the account.',
     target: 'C05',
     baseFee: 25000,
   },
@@ -130,21 +142,22 @@ export function evaluateBid(w: World, bid: ContractBid, discountPct: number) {
     ? !!w.dispatch.routes[bid.target].accepted
     : !!w.studio.apps[bid.target].accepted
 
-  const priceAdvantage = Math.round((bid.rivalFee - playerPrice) / 250)
-  const repPoints = w.rep * 5 + deliveredCount * 4 + (relevantProven ? 14 : 0)
-  const bizPoints = w.skills.Business >= 40 ? 16 : Math.trunc(w.skills.Business / 3)
+  // Use relative prices so a discount matters as much on small contracts as large ones.
+  const priceAdvantage = Math.round((100 * (bid.rivalFee - playerPrice)) / bid.baseFee)
+  const repPoints = Math.min(15, w.rep * 3) + Math.min(10, deliveredCount * 2) + (relevantProven ? 14 : 0)
+  const bizPoints = Math.min(8, Math.trunc(w.skills.Business / 5))
   const playerScore = 60 + repPoints + bizPoints + priceAdvantage
 
-  const rivalPenalty = bid.takeover ? -18 : 0
+  const rivalPenalty = bid.takeover ? -12 : 0
   const rivalScore = 68 + bid.rivalTrust * 10 + rivalPenalty
   const margin = playerScore - rivalScore
   const willWin = margin >= 0
 
-  const reason = willWin
-    ? relevantProven
-      ? `Proven on ${targetTitle(bid.target)} (+14) · beats Westbridge by ${margin} pts.`
-      : `Your quote and reputation beat Westbridge by ${margin} pts.`
-    : `Short by ${-margin} pts vs Westbridge. Try −15% or deliver ${targetTitle(bid.target)} first.`
+  const reason =
+    `You ${playerScore} · Westbridge ${rivalScore}. ` +
+    (relevantProven
+      ? 'Proven delivery adds 14 points.'
+      : `Deliver ${targetTitle(bid.target)} for 14 more points.`)
 
   return { willWin, margin, playerPrice, playerScore, rivalScore, reason }
 }
@@ -154,6 +167,9 @@ export function submitBid(w: World, id: string, discountPct: number): { ok: bool
   if (index < 0) return { ok: false, message: 'This tender has closed.' }
   if (![-15, 0, 15].includes(discountPct)) return { ok: false, message: 'Choose −15%, Standard, or +15%.' }
   const bid = w.rival.bids[index]
+  if (day(w.minute) >= bid.expiresDay) return { ok: false, message: 'This tender has closed.' }
+  if (w.rival.awarded.some((a) => a.target === bid.target))
+    return { ok: false, message: 'Deliver the current contract on this project first.' }
   const evalResult = evaluateBid(w, bid, discountPct)
   w.rival.bids.splice(index, 1)
 
@@ -202,13 +218,13 @@ export function passBid(w: World, id: string): { ok: boolean; message: string } 
   return { ok: true, message: `Passed on ${bid.client}. Westbridge Systems took the contract.` }
 }
 
-// Called when real visual-block software earns >= 4 stars in Studio, Warehouse, or Dispatch!
+// Credit the ledger once. The caller includes this payout in the shift report and career income.
 export function fulfillAwardedBids(w: World, target: BidTarget, stars: number) {
   if (stars < 4 || !w.rival.awarded.length) return 0
   let totalPaid = 0
   const remaining: AwardedContract[] = []
   for (const a of w.rival.awarded) {
-    if (a.target !== target) {
+    if (a.target !== target || totalPaid || day(w.minute) > a.dueDay) {
       remaining.push(a)
       continue
     }
@@ -216,7 +232,6 @@ export function fulfillAwardedBids(w: World, target: BidTarget, stars: number) {
     w.rival.lost++
     w.rep++
     book(w, a.payout, `${a.client} · delivered over Westbridge`)
-    w.income += a.payout
     if (a.takeover) {
       w.rival.accounts = w.rival.accounts.filter((acc) => acc.name !== a.client)
       w.rival.trust = Math.max(1, w.rival.trust - 1)
@@ -256,6 +271,8 @@ export function settleRivalDay(w: World) {
   // Expire unbid tenders
   w.rival.bids = w.rival.bids.filter((b) => b.expiresDay > today)
 
+  // Surviving accounts gradually rebuild trust after a takeover.
+  if (today % 7 === 0 && w.rival.trust < 3) w.rival.trust++
   // Simulate Westbridge account satisfaction drift deterministically
   for (const acc of w.rival.accounts) {
     const d = roll(w.seed, today, acc.name.length)
@@ -269,16 +286,22 @@ export function settleRivalDay(w: World) {
     Object.values(w.dispatch.routes).some((r) => !!r.accepted)
   if (!hasDelivery || w.rival.bids.length >= 2 || today < 2) return
 
-  const targetReady = (t: BidTarget) => isDispatch(t) || isWarehouse(t) || unlocked(w, t)
+  const targetReady = (t: BidTarget) =>
+    (isDispatch(t) || isWarehouse(t) || unlocked(w, t)) &&
+    !w.rival.bids.some((b) => b.target === t) &&
+    !w.rival.awarded.some((c) => c.target === t)
 
   const unhappy = w.rival.accounts.find(
     (a) =>
       a.satisfaction <= 2 &&
+      today >= (a.nextBidDay ?? 0) &&
       targetReady(a.target) &&
       !w.rival.bids.some((b) => b.client === a.name) &&
       !w.rival.awarded.some((c) => c.client === a.name),
   )
-  if (unhappy) {
+  // Keep regular market-day tenders open even if a takeover goes unanswered.
+  if (today % 6 === 2 && unhappy) {
+    unhappy.nextBidDay = today + 12
     w.rival.bids.push({
       id: `takeover-${today}-${unhappy.name}`,
       client: unhappy.name,
@@ -305,7 +328,9 @@ export function settleRivalDay(w: World) {
         !w.rival.awarded.some((c) => c.client === t.client),
     )
     if (!available.length) return
-    const t = available[(today + roll(w.seed, today, 13)) % available.length]
+    const pool = available.length > 1 ? available.filter((t) => t.key !== w.rival.lastTender) : available
+    const t = pool[(today + roll(w.seed, today, 13)) % pool.length]
+    w.rival.lastTender = t.key
     const rivalFactor = 94 + (roll(w.seed, today, 31) % 20)
     w.rival.bids.push({
       id: `tender-${today}-${t.key}`,
@@ -325,12 +350,19 @@ export function settleRivalDay(w: World) {
 }
 
 export function validRival(r: RivalState) {
-  const validTarget = (t: string) => isDispatch(t) || Object.hasOwn(venues, t)
+  const validTarget = (t: string) => typeof t === 'string' && (isDispatch(t) || Object.hasOwn(venues, t))
+  const positive = (n: number) => Number.isSafeInteger(n) && n > 0
+  const rating = (n: number) => positive(n) && n <= 5
+  const validContract = (c: ContractBid | AwardedContract) =>
+    typeof c.id === 'string' &&
+    typeof c.client === 'string' &&
+    typeof c.title === 'string' &&
+    validTarget(c.target) &&
+    (c.takeover === undefined || typeof c.takeover === 'boolean')
   return (
     !!r &&
-    Number.isSafeInteger(r.trust) &&
-    r.trust >= 1 &&
-    r.trust <= 5 &&
+    rating(r.trust) &&
+    (r.lastTender === undefined || tenders.some((t) => t.key === r.lastTender)) &&
     Number.isSafeInteger(r.won) &&
     r.won >= 0 &&
     Number.isSafeInteger(r.lost) &&
@@ -341,27 +373,26 @@ export function validRival(r: RivalState) {
         typeof a.name === 'string' &&
         typeof a.sector === 'string' &&
         validTarget(a.target) &&
-        Number.isSafeInteger(a.satisfaction) &&
-        Number.isSafeInteger(a.budget),
+        rating(a.satisfaction) &&
+        positive(a.budget) &&
+        (a.nextBidDay === undefined || positive(a.nextBidDay)),
     ) &&
     Array.isArray(r.bids) &&
+    r.bids.length <= 2 &&
     r.bids.every(
       (b) =>
-        typeof b.id === 'string' &&
-        typeof b.client === 'string' &&
-        validTarget(b.target) &&
-        Number.isSafeInteger(b.baseFee) &&
-        Number.isSafeInteger(b.rivalFee) &&
-        Number.isSafeInteger(b.expiresDay),
+        validContract(b) &&
+        typeof b.sector === 'string' &&
+        typeof b.detail === 'string' &&
+        positive(b.baseFee) &&
+        positive(b.rivalFee) &&
+        rating(b.rivalTrust) &&
+        positive(b.createdDay) &&
+        positive(b.expiresDay) &&
+        b.expiresDay > b.createdDay,
     ) &&
     Array.isArray(r.awarded) &&
-    r.awarded.every(
-      (a) =>
-        typeof a.id === 'string' &&
-        typeof a.client === 'string' &&
-        validTarget(a.target) &&
-        Number.isSafeInteger(a.payout) &&
-        Number.isSafeInteger(a.dueDay),
-    )
+    r.awarded.every((a) => validContract(a) && positive(a.payout) && positive(a.dueDay)) &&
+    new Set([...r.bids, ...r.awarded].map((c) => c.id)).size === r.bids.length + r.awarded.length
   )
 }

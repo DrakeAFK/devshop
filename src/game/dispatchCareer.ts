@@ -1,4 +1,4 @@
-import { validProgram, type Program } from './blocks'
+import { namesIn, validProgram, type Program } from './blocks'
 import { day, devices, keys, money } from './content'
 import {
   clearDispatchJam,
@@ -10,6 +10,7 @@ import {
   newDispatchBoard,
   scoreDispatch,
   stepDispatch,
+  validDispatchGear,
   westbridgeDispatch,
   type DispatchBoard,
   type DispatchGear,
@@ -17,7 +18,7 @@ import {
   type DispatchScore,
 } from './dispatch'
 import { copy } from './runtime'
-import { hosting, type LicenseHost, type Rig } from './studio'
+import { hosting, rescueCost, type LicenseHost, type Rig } from './studio'
 import { slotFree, usage } from './systems'
 import type { Agent, Outcome, World } from './types'
 import { book, logHistory, notice, xp } from './world'
@@ -35,8 +36,8 @@ export const dispatchBonuses: Record<DispatchId, number> = {
   harborHaul: 11000,
 }
 export const dispatchTargets: Record<DispatchId, number> = {
-  morningRun: 15000,
-  harborHaul: 26000,
+  morningRun: dispatchScenarios.morningRun.efficiency,
+  harborHaul: dispatchScenarios.harborHaul.efficiency,
 }
 export const dispatchGearPrices: Record<DispatchGear, { buy: number; rent: number }> = {
   rack: { buy: 12000, rent: 1400 },
@@ -66,7 +67,7 @@ export interface DispatchSite {
     net: number
     days: number
   }
-  result?: DispatchRecord & { fee: number; bonus: number; cost: number; at: number }
+  result?: DispatchRecord & { fee: number; bonus: number; bid?: number; cost: number; at: number }
   best?: DispatchRecord
   owned: DispatchGear[]
   bonusPaid: boolean
@@ -122,9 +123,8 @@ const bad = (message: string): Outcome => ({ ok: false, message })
 
 export const dispatchSeed = (w: World, id: DispatchId) =>
   (w.seed ^ Math.imul(dispatchIds.indexOf(id) + 11, 8861)) >>> 0
-const baseSeed = dispatchSeed
 const nightSeed = (w: World, id: DispatchId, date: number) =>
-  (baseSeed(w, id) ^ Math.imul(date, 2654435761)) >>> 0
+  (dispatchSeed(w, id) ^ Math.imul(date, 2654435761)) >>> 0
 
 export function dispatchHostCapacity(w: World, id: DispatchId, host: LicenseHost) {
   const peak = dispatchScenarios[id].peak
@@ -161,16 +161,29 @@ export function dispatchQuote(w: World, id: DispatchId, rig: Rig, gear: Dispatch
     : support
       ? { fee: Math.round(dispatchFees[id] / 400) * 100, name: recovery ? 'Recovery run' : 'Market dispatch' }
       : { fee: 0, name: 'Re-test' }
-  return { ...plan, rental, total: rental + plan.cost, ...offer }
+  const seed = support ? (recovery ? site.live!.last!.seed : nightSeed(w, id, date + 1)) : dispatchSeed(w, id)
+  return { ...plan, rental, total: rental + plan.cost, seed, ...offer }
+}
+
+export function dispatchShare(site: DispatchSite, host: LicenseHost) {
+  return host === 'client' ? 3 : site.wins >= 3 ? 12 : 10
+}
+
+// Forecast and settlement both run the installed release on the actual nightly load.
+// A third winning night raises the managed share starting with the following night.
+export function dispatchNight(w: World, id: DispatchId, date: number) {
+  const site = w.dispatch.routes[id]
+  const live = site.live
+  if (!live) return
+  const seed = nightSeed(w, id, date)
+  const score = dispatchBenchmark(id, live.program, seed, live.lanes, live.gear)
+  const gross = Math.max(0, Math.round((score.profit * dispatchShare(site, live.host)) / 100))
+  const cost = live.host === 'cloud' ? live.lanes * 140 : 0
+  return { seed, score, gross, cost, net: gross - cost }
 }
 
 export function dispatchLiveIncome(w: World, id: DispatchId) {
-  const live = w.dispatch.routes[id].live
-  if (!live?.last) return 0
-  const share = live.host === 'client' ? 0.03 : 0.1 + 0.02 * Number(w.dispatch.routes[id].wins >= 3)
-  const gross = Math.max(0, Math.round(live.last.score.profit * share))
-  const cost = live.host === 'cloud' ? dispatchScenarios[id].peak * 140 : 0
-  return gross - cost
+  return dispatchNight(w, id, day(w.minute) + 1)?.net ?? 0
 }
 
 export function handleDispatch(w: World, c: DispatchCommand): Outcome {
@@ -186,12 +199,21 @@ export function handleDispatch(w: World, c: DispatchCommand): Outcome {
     return ok()
   }
 
+  if ((c.action === 'buy' || c.action === 'sell') && !dispatchGearList.includes(c.item))
+    return bad('Unknown dispatch equipment.')
+  if ((c.action === 'publish' || c.action === 'start') && !validDispatchGear(c.gear))
+    return bad('Choose each dispatch upgrade only once.')
   if (c.action === 'buy') {
     const cost = dispatchGearPrices[c.item].buy
     if (site.owned.includes(c.item) || w.cash < cost) return bad('Already owned or insufficient cash.')
     site.owned.push(c.item)
     book(w, -cost, `${dispatchScenarios[id].title} · ${c.item}`)
-    logHistory(w, 'upgrade', `Upgraded ${dispatchScenarios[id].title}`, `Installed ${c.item} (${money(cost)}).`)
+    logHistory(
+      w,
+      'upgrade',
+      `Upgraded ${dispatchScenarios[id].title}`,
+      `Installed ${c.item} (${money(cost)}).`,
+    )
     return ok(`Installed ${c.item} for ${dispatchScenarios[id].title}.`)
   }
 
@@ -209,11 +231,17 @@ export function handleDispatch(w: World, c: DispatchCommand): Outcome {
     if (!site.accepted) return bad('Earn 4★ on a paid dispatch shift first.')
     if (c.host === null) {
       delete site.live
+      delete site.rivalProfit
       return ok('Live dispatch paused.')
     }
+    if (
+      c.host !== 'client' &&
+      c.host !== 'cloud' &&
+      (!Object.hasOwn(devices, c.host) || !w.owned.includes(c.host))
+    )
+      return bad('Choose an owned machine or cloud.')
     const lanes = dispatchHostCapacity(w, id, c.host)
-    if (lanes < (c.host === 'client' ? 1 : dispatchScenarios[id].peak))
-      return bad('Free capacity on this machine or pick cloud hosting.')
+    if (!lanes) return bad('Free capacity on this machine or pick cloud hosting.')
     if (!c.gear.every((g) => site.owned.includes(g))) return bad('Only owned upgrades can run nightly.')
     site.live = {
       host: c.host,
@@ -224,19 +252,22 @@ export function handleDispatch(w: World, c: DispatchCommand): Outcome {
       days: site.live?.days ?? 0,
       last: site.live?.last,
     }
-    return ok(`Published ${dispatchScenarios[id].title} (${c.host === 'client' ? '3%' : '10%'} profit share).`)
+    return ok(`Published ${dispatchScenarios[id].title} (${dispatchShare(site, c.host)}% profit share).`)
   }
 
   if (c.action === 'clear') {
     if (!shift || shift.shop !== id || !shift.board.jam) return bad('No dispatch jam to clear.')
     clearDispatchJam(shift.board)
-    return ok('Cleared staging jam via emergency bike couriers.')
+    return ok('Depot unblocked. Check the two oldest orders for bike fees or expired freight.')
   }
 
   if (c.action === 'patch') {
     if (!shift || shift.shop !== id) return bad('Start a dispatch shift first.')
     shift.program = copy(site.draft)
-    w.speed = 4
+    const keep = new Set<string>(namesIn(shift.program))
+    if (shift.board.vars)
+      shift.board.vars = Object.fromEntries(Object.entries(shift.board.vars).filter(([k]) => keep.has(k)))
+    if (!shift.board.jam) w.speed = 4
     return ok('Patched dispatch controller for future orders.')
   }
 
@@ -245,19 +276,22 @@ export function handleDispatch(w: World, c: DispatchCommand): Outcome {
   if (!site.draft.order.length) return bad('Add blocks to the dispatch script first.')
   if (c.rig !== 'cloud' && (!w.owned.includes(c.rig) || !Object.hasOwn(devices, c.rig)))
     return bad('Choose an owned machine or cloud.')
-  if (c.agent && (!w.plans.includes(c.agent) || !slotFree(w, c.agent)))
+  if (
+    c.agent &&
+    (!w.plans.includes(c.agent) || !slotFree(w, c.agent) || w.credits[c.agent] < rescueCost(c.agent, w))
+  )
     return bad('Chosen agent is unavailable.')
 
   const q = dispatchQuote(w, id, c.rig, c.gear)
   if (!q.lanes) return bad('No free CPU/RAM on that machine.')
-  if (q.total > w.cash) return bad(`Need ${money(q.total)} for hosting and rental.`)
+  if (q.total && q.total > w.cash) return bad(`Need ${money(q.total)} for hosting and rental.`)
 
   if (q.total) book(w, -q.total, `${dispatchScenarios[id].title} · shift setup`)
-  const seed = q.name === 'Recovery run' && site.live?.last ? site.live.last.seed : q.name === 'Market dispatch' ? nightSeed(w, id, day(w.minute) + 1) : baseSeed(w, id)
+  w.intro = false
 
   w.dispatch.active = {
     shop: id,
-    board: newDispatchBoard(id, seed, q.lanes, c.gear),
+    board: newDispatchBoard(id, q.seed, q.lanes, c.gear),
     rig: c.rig,
     lanes: q.lanes,
     program: copy(site.draft),
@@ -269,14 +303,21 @@ export function handleDispatch(w: World, c: DispatchCommand): Outcome {
   return ok(`Dispatched ${dispatchScenarios[id].title}.`)
 }
 
-export function advanceDispatch(w: World) {
+export function advanceDispatch(w: World, finishLine = false) {
   const shift = w.dispatch.active
   if (!shift) return
+  if (finishLine && shift.board.jam) clearDispatchJam(shift.board)
   stepDispatch(shift.board, shift.program)
 
-  if (shift.board.jam && shift.agent && w.credits[shift.agent] >= 2) {
-    w.credits[shift.agent] -= 2
-    clearDispatchJam(shift.board)
+  if (shift.board.jam) {
+    const cost = shift.agent ? rescueCost(shift.agent, w) : 0
+    if (shift.agent && w.credits[shift.agent] >= cost) {
+      w.credits[shift.agent] -= cost
+      clearDispatchJam(shift.board)
+    } else if (!finishLine) {
+      w.speed = 0
+      notice(w, 'Dispatch paused. Clear the staging jam in Studio.', 'alert')
+    }
   }
 
   if (!shift.board.done) return
@@ -293,16 +334,11 @@ export function advanceDispatch(w: World) {
     site.bonusPaid = true
     book(w, bonus, `${dispatchScenarios[id].title} · efficiency bonus`)
   }
-  w.income += earnedFee + bonus
-
-  const rival = dispatchBenchmark(id, westbridgeDispatch(id), shift.board.seed, shift.board.lanes, shift.board.gear)
-  site.rivalProfit = rival.profit
 
   if (passed) {
     const first = !site.accepted
     site.accepted = copy(shift.program)
-    if (score.profit > rival.profit && site.wins < 3) site.wins++
-    if (shift.fee > 0 && site.live) site.coverDay = day(w.minute)
+    if (!first && shift.fee > 0) site.coverDay = day(w.minute)
     if (first) {
       w.rep += 2
       xp(w, 'Operations', 30, 'dispatch:' + id)
@@ -313,8 +349,9 @@ export function advanceDispatch(w: World) {
         `${score.onTime}/${score.total} on time · ${money(score.profit)} route profit.`,
       )
     }
-    fulfillAwardedBids(w, id, score.stars)
   }
+  const bid = fulfillAwardedBids(w, id, score.stars)
+  w.income += earnedFee + bonus + bid
   site.bestStars = Math.max(site.bestStars, score.stars)
   const record: DispatchRecord = {
     program: copy(shift.program),
@@ -323,15 +360,16 @@ export function advanceDispatch(w: World) {
     gear: [...shift.board.gear],
     score,
   }
-  site.result = { ...record, fee: earnedFee, bonus, cost: shift.cost, at: w.minute }
-  if (!site.best || score.profit > site.best.score.profit) site.best = record
+  site.result = { ...record, fee: earnedFee, bonus, bid, cost: shift.cost, at: w.minute }
+  if (passed && (!site.best || site.best.score.stars < 4 || score.profit > site.best.score.profit))
+    site.best = record
 
   w.dispatch.last = shift.board
   delete w.dispatch.active
   w.speed = 0
   notice(
     w,
-    `${dispatchScenarios[id].title} · ${score.stars}/5★ · ${score.onTime}/${score.total} on time · ${money(earnedFee + bonus)} earned`,
+    `${dispatchScenarios[id].title} · ${score.stars}/5★ · ${score.onTime}/${score.total} on time · ${money(earnedFee + bonus + bid)} earned`,
     passed ? 'money' : 'work',
   )
 }
@@ -343,16 +381,25 @@ export function settleDispatch(w: World) {
     const site = w.dispatch.routes[id]
     const live = site.live
     if (!live) continue
-    const seed = nightSeed(w, id, date)
-    const score = dispatchBenchmark(id, live.program, seed, live.lanes, live.gear)
+    const { seed, score, gross, cost, net } = dispatchNight(w, id, date)!
     const rival = dispatchBenchmark(id, westbridgeDispatch(id), seed, live.lanes, live.gear)
     site.rivalProfit = rival.profit
-    if (score.stars >= 4 && score.profit > rival.profit && site.wins < 3) site.wins++
+    if (score.stars >= 4 && score.profit > rival.profit && site.wins < 3) {
+      site.wins++
+      if (site.wins === 3) {
+        w.rep++
+        logHistory(
+          w,
+          'deal',
+          'Preferred carrier',
+          dispatchScenarios[id].title + ' · managed share increased to 12%.',
+        )
+        notice(w, dispatchScenarios[id].title + ' · preferred carrier! Managed routes now pay 12%.', 'career')
+      }
+    }
+    if (score.stars < 4)
+      notice(w, dispatchScenarios[id].title + ' · ' + score.note + ' Recovery work available.', 'alert')
     live.last = { program: copy(live.program), seed, lanes: live.lanes, gear: [...live.gear], score }
-    const share = live.host === 'client' ? 0.03 : 0.1 + 0.02 * Number(site.wins >= 3)
-    const gross = Math.max(0, Math.round(score.profit * share))
-    const cost = live.host === 'cloud' ? dispatchScenarios[id].peak * 140 : 0
-    const net = gross - cost
     live.net += net
     live.days++
     total += net

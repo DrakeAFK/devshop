@@ -67,6 +67,7 @@ export interface Site {
   result?: RecordRun & {
     fee: number
     bonus: number
+    bid?: number
     cost: number
     at: number
     rescues: number
@@ -229,7 +230,7 @@ export function handleFreight(w: World, c: FreightCommand): Outcome {
     return good('Reviewer checked the next seven manifests.')
   }
   if (c.action === 'start') {
-    if (shift || w.studio.active) return bad('Finish the current shift first.')
+    if (shift || w.studio.active || w.dispatch.active) return bad('Finish the current shift first.')
     if (!validGear(c.gear) || !draft.order.length) return bad('Add a scan script and choose your equipment.')
     if (c.rig !== 'cloud' && (!Object.hasOwn(devices, c.rig) || !w.owned.includes(c.rig)))
       return bad('Choose an available computer.')
@@ -317,23 +318,20 @@ export function advanceFreight(w: World) {
       xp(w, 'Data', 20, 'optimize-' + shop)
       logHistory(w, 'upgrade', `Efficiency bonus · ${warehouseTitles[shop]}`, `Cleared $${(score.profit / 100).toFixed(0)} line profit.`)
     }
-    fulfillAwardedBids(w, shop, score.stars)
   }
+  const bid = fulfillAwardedBids(w, shop, score.stars)
   app.shifts++
   app.version = copy(program)
-  app.regularNet += fee + bonus - b.cost
-  site.result = { ...record, fee, bonus, cost: b.cost, at: w.minute, rescues: b.rescues, patches: b.patches }
+  app.regularNet += fee + bonus + bid - b.cost
+  site.result = { ...record, fee, bonus, bid, cost: b.cost, at: w.minute, rescues: b.rescues, patches: b.patches }
   w.freight.last = f
   const name = warehouseTitles[shop]
-  const before = w.income
   book(w, fee, name + (app.deliveredAt === w.minute ? ' · development' : ' · cover'))
   book(w, bonus, name + ' · performance bonus')
-  w.income += fee + bonus
-  if (before < 100000 && w.income >= 100000)
-    notice(w, 'Milestone reached! $1,000 earned in contracts.', 'career')
+  w.income += fee + bonus + bid
   notice(
     w,
-    name + ' · ' + score.stars + '★ · ' + money(fee + bonus - b.cost) + ' net',
+    name + ' · ' + score.stars + '★ · ' + money(fee + bonus + bid - b.cost) + ' net',
     pass ? 'money' : 'alert',
   )
   w.speed = 0

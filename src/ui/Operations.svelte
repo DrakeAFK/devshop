@@ -118,7 +118,7 @@
       <button onclick={() => game.send({ type: 'ops', action: 'toggle' })}>
         {w.ops.enabled ? 'Disable auto' : 'Enable auto'}
       </button>
-      <button class="primary" onclick={() => game.open('ops')}>
+      <button class="primary" disabled={!!active} onclick={() => game.open('ops')}>
         Edit Ops script <ArrowRight size={15} />
       </button>
     </div>

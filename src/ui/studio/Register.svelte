@@ -703,6 +703,7 @@
             : 'Needs fixes · 4★ to deliver'}
         </b>
       </div>
+      {#if review.bid}<small class="cash">Includes {money(review.bid)} for the awarded contract.</small>{/if}
       {#if review.cost}
         <div class="earnings">
           <div class="row between"><span>Paid at close</span><b>+{money(review.income)}</b></div>
@@ -767,7 +768,7 @@
         >
           {rushOffer.kind === 'retry'
             ? 'Retest rush · no pay'
-            : (rushOffer.kind === 'stress' ? rushOffer.label : 'Rush support') +
+            : (rushOffer.kind === 'support' ? 'Rush support' : rushOffer.label) +
               ' · up to ' +
               money(rushOffer.fee + extra)}
         </button>
@@ -839,7 +840,7 @@
         {retest ? 'A retest uses time and equipment. Rent only if you need to.' : 'Earn 4★ to get paid.'}
         {app.accepted ? 'Your live plan stays unchanged.' : 'Choose hosting afterward.'}
       </small>
-      {#if busy}
+      {#if busy && offer.kind !== 'harbor'}
         <small class="gold">
           {isService(shop)
             ? 'Check how many requests you can handle at once.'

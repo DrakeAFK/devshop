@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CircleCheck, CircleAlert, Play, RotateCcw, Code2, Undo2, Redo2 } from '@lucide/svelte'
   import { drills, type Drill } from '../game/drills'
-  import type { Program } from '../game/blocks'
+  import { validProgram, type Program } from '../game/blocks'
   import { copy } from '../game/runtime'
   import { game } from '../session.svelte'
   import { Editor, labels, notes } from './studio/editor.svelte'
@@ -11,34 +11,23 @@
   const w = $derived(game.world)
   let selectedId = $state(drills[0].id)
   let activeDrill = $derived(drills.find((d) => d.id === selectedId) ?? drills[0])
-  let drafts = $state<Record<string, Program>>(
-    Object.fromEntries(drills.map((d) => [d.id, copy(d.starter)])),
-  )
+  let drafts = $state<Record<string, Program>>(Object.fromEntries(drills.map((d) => [d.id, copy(d.starter)])))
   let lastResult = $state<ReturnType<Drill['verify']> | null>(null)
 
-  const editor = new Editor('C01', {
-    get: () => drafts[selectedId],
-    set: (p) => {
-      drafts[selectedId] = p
-      lastResult = null
-      return true
-    },
-  })
-
-  $effect(() => {
-    editor.custom = {
-      get: () => drafts[selectedId],
+  function drillEditor(drill: Drill) {
+    return new Editor('C01', {
+      get: () => drafts[drill.id],
       set: (p) => {
-        drafts[selectedId] = p
+        if (!validProgram(p)) return false
+        drafts[drill.id] = p
         lastResult = null
         return true
       },
-      mode: activeDrill.mode,
-    }
-    editor.history = []
-    editor.future = []
-    editor.reset()
-  })
+      mode: drill.mode,
+    })
+  }
+  const editors = Object.fromEntries(drills.map((d) => [d.id, drillEditor(d)]))
+  const editor = $derived(editors[selectedId])
 
   function checkSolution() {
     const res = activeDrill.verify(drafts[selectedId])
@@ -52,7 +41,7 @@
   <div class="row between wrap">
     <div>
       <h2><Code2 size={18} /> Engineering drills</h2>
-      <small>Solve hands-on coding exercises in the real block VM for instant +40 XP and +1 reputation.</small>
+      <small>Solve a drill with Studio blocks to earn 40 XP and 1 reputation the first time you pass.</small>
     </div>
     <span class="meta">{w.drills.length}/{drills.length} passed</span>
   </div>
@@ -74,16 +63,27 @@
     <div class="row between wrap">
       <b>{activeDrill.title}</b>
       <div class="row">
-        <button class="plain" aria-label="Undo" disabled={!editor.history.length} onclick={() => editor.undo()}>
+        <button
+          class="plain"
+          aria-label="Undo"
+          disabled={!editor.history.length}
+          onclick={() => editor.undo()}
+        >
           <Undo2 size={14} />
         </button>
-        <button class="plain" aria-label="Redo" disabled={!editor.future.length} onclick={() => editor.undo(false)}>
+        <button
+          class="plain"
+          aria-label="Redo"
+          disabled={!editor.future.length}
+          onclick={() => editor.undo(false)}
+        >
           <Redo2 size={14} />
         </button>
         <button
           class="plain"
           onclick={() => {
-            drafts[selectedId] = copy(activeDrill.starter)
+            editor.write(copy(activeDrill.starter))
+            editor.event('order')
             lastResult = null
           }}
         >
@@ -92,15 +92,17 @@
       </div>
     </div>
     <p>{activeDrill.prompt}</p>
-    <small class="muted">Hint: {activeDrill.hint}</small>
+    <small class="muted">{activeDrill.hint}</small>
     <div class="studio drillEditor">
+      <div class="row">
+        <button class:chosen={editor.current === 'order'} onclick={() => editor.event('order')}>
+          Main script
+        </button>
+        <button class:chosen={editor.current === 'fn'} onclick={() => editor.event('fn')}>Helper</button>
+      </div>
       <div class="row wrap paletteRow">
         {#each editor.choices as op}
-          <button
-            class={'piece op-' + op}
-            title={notes[op]}
-            onclick={() => editor.insert(op)}
-          >
+          <button class={'piece op-' + op} title={notes[op]} onclick={() => editor.insert(op)}>
             + {labels[op]}
           </button>
         {/each}

@@ -61,6 +61,7 @@
   const dock = $derived(isWarehouse(target) ? scenarios[target] : undefined)
   const visualPane = $derived(!!dock || !!disp)
   const shop = $derived<Shop>(target === 'ops' || isDispatch(target) ? 'C01' : target)
+  const award = $derived(game.world.rival.awarded.find((a) => a.target === target))
   const editor = new Editor(untrack(() => target))
   const icons = {
     route: Route,
@@ -121,7 +122,7 @@
     library = !library
   }
   function saveStack() {
-    if (game.send({ type: 'storeBlocks', shop, name, blocks: chosen }).ok) {
+    if (game.send({ type: 'storeBlocks', shop: target, name, blocks: chosen }).ok) {
       name = ''
       source = 0
     }
@@ -251,6 +252,9 @@
       {/if}
     </div>
   {/if}
+  {#if award}
+    <small class="gold">{award.client} · Earn {money(award.payout)} for a 4★ shift through Day {award.dueDay}. A retest qualifies even with a $0 base fee.</small>
+  {/if}
   {#if guide}
     <section class="pad helpSheet">
       <button class="plain" aria-label="Close guide" onclick={() => (guide = false)}><X /></button>
@@ -272,12 +276,16 @@
         <p>
           Every arriving order runs your script. Use <b>Assign</b> to send it to <b>Van 1 (Fast, 12 kg)</b>,
           <b>Van 2 (Cargo, 28 kg)</b>, <b>Stage / Batch</b> to wait for a combined load, or <b>Bike Courier ($6.50)</b>
-          for rush drops up to 16 kg.
+          for rush drops up to 16 kg. Your first {disp.courierLimit} bike trips cost $6.50 each. Once
+          <b>courierLeft</b> reaches zero, each extra trip costs $22.50. A bike takes six minutes.
         </p>
         <p>
           When a van departs from Depot, it automatically loads compatible staged orders going to the same zone
           (and along the way on Van 2), saving fuel and round-trip time. Use <b>Compare</b> to benchmark against
-          Westbridge Dispatch on identical cargo.
+          Westbridge Dispatch on identical cargo. Held orders retry when a van returns, when the timer fires,
+          or every three minutes with a free van and 18 minutes or less remaining. Late deliveries pay half.
+          More than eight staged orders jams the depot. Clearing it sends the two oldest by bike or expires
+          oversized cargo. Expired orders cost $3 each.
         </p>
       {:else if dock}
         <h3>Sorting at North Dock</h3>
@@ -350,19 +358,14 @@
       <div class="blockChoices">
         {#each editor.choices as op, i}
           {@const Icon = icons[op]}
-          {#if [0, 2, 3].includes(i) || op === 'reply'}<div class="eyebrow">
+          {#if isOps && (i === 0 || op === 'ops')}<div class="eyebrow">{i === 0 ? 'Logic' : 'Automation'}</div>
+            {:else if !isOps && ([0, 2, 3].includes(i) || op === 'reply')}<div class="eyebrow">
               {i === 0
                 ? 'Control'
                 : i === 2
                   ? 'Variables'
                   : i === 3
-                    ? isOps
-                      ? 'Automation'
-                      : disp
-                        ? 'Routing'
-                        : !isOps && !disp && isService(shop)
-                          ? 'App actions'
-                          : 'Payments'
+                    ? isService(shop) ? 'App actions' : 'Payments'
                     : 'Output'}
             </div>{/if}
           <button
@@ -390,10 +393,10 @@
         {#if target !== 'ops' && game.world.plans.includes('pro') && !studio.active && !game.world.freight.active && !game.world.dispatch.active}
           <button
             class="plain"
-            title="Ask your Implementer agent to generate an editable starting draft (costs credits)"
-            onclick={() => game.send({ type: 'agentDraft', shop: target })}
+            title="Replace the draft with an editable starting point. Undo restores your code."
+            onclick={() => editor.requestDraft()}
           >
-            <Bot size={15} />Draft
+            <Bot size={15} />Draft · {game.world.skills.Orchestration >= 40 ? 4 : 6} cr
           </button>
         {/if}
         {#if !helperVisible}
@@ -531,7 +534,7 @@
                 >
                   <span>
                     Insert {m.name}<small>
-                      {venues[m.shop].title} · {flatten(m.blocks).length} blocks {matches
+                      {m.shop === 'ops' ? 'Company Ops' : isDispatch(m.shop) ? dispatchScenarios[m.shop].title : venues[m.shop].title} · {flatten(m.blocks).length} blocks {matches
                         ? ''
                         : '· different app type'}
                     </small>

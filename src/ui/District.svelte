@@ -4,8 +4,8 @@
   import { day, money } from '../game/content'
   import { dispatchIds, dispatchScenarios } from '../game/dispatch'
   import { rivalPrice } from '../game/expansion'
-  import { extraDemand, growth, localShop } from '../game/community'
-  import { venues, unlocked, type Shop } from '../game/studio'
+  import { extraDemand, growth, localShop, shiftTerms } from '../game/community'
+  import { venues, unlocked, nextMarketDay, type Shop } from '../game/studio'
   import { warehouses, isWarehouse } from '../game/warehouseCatalog'
   import Weather from './Weather.svelte'
 
@@ -27,6 +27,9 @@
   let message = $derived(
     district.letters.find((m) => (isWarehouse(site) ? isWarehouse(m.from) : m.from === site)),
   )
+  const harbor = $derived(w.awards.includes('branch2'))
+  const market = $derived(day(w.minute) % 3 === 0)
+  const bakeryRush = $derived(shiftTerms(w, 'C01', true))
   let active = $derived(w.studio.active || w.freight.active || w.dispatch.active)
   let dockNote = $derived(
     !w.studio.apps.sort.accepted
@@ -166,6 +169,24 @@
         stroke-width="1.1"
         d="M0 22Q45 35 86 22Q160 44 225 24Q300 44 380 22L480 10"
       />
+      {#if harbor}
+        <g transform="translate(360 56)">
+          <title>Maple Street Bakery · North Dock counter</title>
+          <path fill="#201926" d="M0 0h33v23H0z" />
+          <path fill={market ? '#ffc87d' : '#52424b'} d="M3 4h27v11H3z" />
+          <path fill="#914537" d="M1 15h31v7H1z" />
+          <path fill="#e4a466" d="M0 14h33v2H0zM6 18h21v1H6z" />
+          {#each Array(7) as _, i}
+            <path fill={i % 2 ? '#f8e0b6' : '#c75f43'} d="M{i * 5} 0h5l-2 6h-5z" />
+          {/each}
+          {#if market}
+            <path fill="#643230" d="M5 11h6v3H5zM14 11h6v3h-6zM23 11h5v3h-5z" />
+            <path fill="#fff0bd" d="M6 10h4v2H6zM15 10h4v2h-4zM24 10h3v2h-3z" />
+          {:else}
+            <path fill="#78636a" d="M3 7h27v2H3zM3 10h27v2H3z" />
+          {/if}
+        </g>
+      {/if}
       {#if district.firstRoute}
         <g class="van">
           <path fill="#192037" d="M1 96v-9h24v2h6l3 4v5H1z" />
@@ -203,8 +224,9 @@
     </div>
     {#if site === 'inbox'}
       <p>
-        Westbridge Systems (Trust {w.rival.trust}/5 · {w.rival.lost} wins vs {w.rival.won} losses) serves{' '}
-        {w.rival.accounts.map((a) => `${a.name} (${a.satisfaction}/5)`).join(', ')} and charges{' '}
+        Westbridge Systems (trust {w.rival.trust}/5 · {w.rival.won} wins, {w.rival.lost} losses)
+        {#if w.rival.accounts.length}serves {w.rival.accounts.map((a) => `${a.name} (${a.satisfaction}/5)`).join(', ')} and{/if}
+        charges{' '}
         {money(rivalPrice(day(w.minute) + 1))} per shop tomorrow for its quote inbox.
       </p>
     {:else}
@@ -227,6 +249,25 @@
           Trust {client.trust}/4 · Earn better support rates with 95% service on nights with sales or cover a
           support shift.
         </small>
+      {/if}
+    {/if}
+    {#if (site === 'C01' || isWarehouse(site)) && district.firstRoute}
+      {#if harbor}
+        <div class="counterOpening">
+          <b>Maple Street · North Dock counter</b>
+          <small>{market ? 'Open today' : 'Next market on Day ' + nextMarketDay(w.minute)} · One extra bakery order per group on market days.</small>
+          {#if bakeryRush.kind === 'harbor'}
+            <button class="link" disabled={!!active} onclick={() => game.open('C01', 'rush')}>
+              Cover both tills · up to {money(bakeryRush.fee)} <ArrowRight size={13} />
+            </button>
+          {:else if w.studio.apps.C01.busyBest < 4}
+            <small>Complete the bakery’s first rush to cover both tills before market days.</small>
+          {:else}
+            <small>Both tills use the same checkout. Mara offers up to $75 for rush cover the day before each market.</small>
+          {/if}
+        </div>
+      {:else}
+        <small>Morning pickup running · {75 - district.clients.C01.sales} more bakery sales to open a counter at North Dock.</small>
       {/if}
     {/if}
     <div class="row between wrap explore">
@@ -311,6 +352,12 @@
   .post p {
     font-size: 14px;
     margin: 6px 0;
+  }
+  .counterOpening {
+    margin-top: 10px;
+    padding-left: 10px;
+    border-left: 2px solid #e4a466;
+    font-size: 14px;
   }
   .post .link {
     min-height: 32px;

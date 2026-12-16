@@ -74,13 +74,13 @@ export class Editor {
   dispatch = $derived(!this.custom && isDispatch(this.target))
   ops = $derived(this.custom ? this.custom.mode === 'ops' : this.target === 'ops')
   choices = $derived.by((): Op[] => {
-    if (this.ops) return ['if', 'ops', 'math', 'call', 'log']
+    if (this.ops) return ['if', 'math', 'ops', 'call', 'log']
     if (this.dispatch)
-      return this.current === 'order'
+      return this.current !== 'return'
         ? ['if', 'dispatch', 'math', 'repeat', 'call', 'log']
         : ['if', 'math', 'repeat', 'call', 'log']
     if (this.warehouse)
-      return this.current === 'order'
+      return this.current !== 'return'
         ? ['if', 'route', 'math', 'repeat', 'call', 'log']
         : ['if', 'math', 'repeat', 'call', 'log']
     if (!this.custom && isService(this.target)) return [...paletteFor(this.target), 'call']
@@ -148,6 +148,14 @@ export class Editor {
       this.frame = 0
       this.reset()
     }
+  }
+  requestDraft() {
+    if (this.target === 'ops') return
+    const prior = copy(this.draft)
+    if (!game.send({ type: 'agentDraft', shop: this.target }).ok) return
+    this.history = [...this.history.slice(-39), prior]
+    this.future = []
+    this.event('order')
   }
   undo(back = true) {
     const from = back ? this.history : this.future
@@ -224,12 +232,13 @@ export class Editor {
     return flatten(blocks).every((b) => {
       if (!(this.choices as readonly Op[]).includes(b.op)) return false
       const values = [...Object.values(b), ...Object.values((b.op === 'if' && b.also) || {})]
-      if (this.ops) return !values.some((x) => !opsSensors.includes(x as any) && ['quantity', 'price', 'paid', 'stock', 'staff', 'valid', ...warehouseSensors, ...dispatchSensors].includes(x as any))
-      if (this.dispatch) return !values.some((x) => ['quantity', 'price', 'paid', 'stock', 'staff', 'valid', 'destination', 'queueA', 'queueB', 'queueC', 'openA', 'openB', 'openC', 'attempts', 'waiting', ...opsSensors].includes(x as any))
-      if (this.warehouse)
-        return !values.some((x) => ['quantity', 'price', 'paid', 'stock', 'staff', 'valid', ...opsSensors].includes(x as any))
-      if (values.some((x) => (warehouseSensors as readonly string[]).includes(x) || (dispatchSensors as readonly string[]).includes(x) || (opsSensors as readonly string[]).includes(x)))
-        return false
+      const allowed: readonly string[] = this.ops ? opsSensors : this.dispatch ? dispatchSensors : this.warehouse ? warehouseSensors : []
+      const sensorKeys: readonly string[] = [...warehouseSensors, ...dispatchSensors, ...opsSensors]
+      for (const key of values) {
+        if (typeof key !== 'string') continue
+        if (sensorKeys.includes(key) && !allowed.includes(key)) return false
+        if (allowed.length && ['quantity', 'price', 'paid', 'stock', 'staff', 'valid'].includes(key)) return false
+      }
       if (!this.custom && isService(this.target)) return b.op !== 'reply' || b.decision !== 'returned'
       return !values.some((x) => ['valid', 'staff'].includes(x))
     })

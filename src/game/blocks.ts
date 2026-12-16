@@ -29,6 +29,7 @@ export const dispatchSensors = [
   'van2Load',
   'van1Zone',
   'van2Zone',
+  'courierLeft',
   'queued',
   'clock',
 ] as const
@@ -54,7 +55,7 @@ export const dispatchRoutes = {
   van1: 'Van 1 (Fast)',
   van2: 'Van 2 (Cargo)',
   hold: 'Stage / Batch',
-  courier: 'Bike Courier ($6.50)',
+  courier: 'Bike courier',
 } as const
 export type DispatchRoute = keyof typeof dispatchRoutes
 export const opsActions = {
@@ -258,7 +259,7 @@ export function validProgram(program: Program): boolean {
       (Number.isInteger(program.interval) && program.interval >= 1 && program.interval <= 60)) &&
     check(program.order, 1) &&
     check(program.return, 1) &&
-    (!program.fn || check(program.fn, 1)) &&
+    (program.fn === undefined || check(program.fn, 1)) &&
     namesIn(program).length <= 16
   )
 }
@@ -349,6 +350,20 @@ export interface Frame extends Counter {
   total: number
   payment: number
 }
+export function validRegisters(vars?: Record<string, number>) {
+  return vars === undefined || (
+    !!vars && typeof vars === 'object' && !Array.isArray(vars) &&
+    Object.keys(vars).length <= 16 &&
+    Object.entries(vars).every(([k, v]) => isNamed(k) && Number.isSafeInteger(v) && Math.abs(v) <= 1_000_000)
+  )
+}
+
+export function validTrace(trace: Frame[]) {
+  return Array.isArray(trace) && trace.length <= 128 && trace.every((frame) =>
+    !!frame && typeof frame.text === 'string' && validRegisters(frame.vars) &&
+    [frame.id, frame.stock, frame.total, frame.payment, frame.memory].every(Number.isSafeInteger))
+}
+
 export interface Execution extends Counter {
   route?: Route
   dispatchTo?: DispatchRoute

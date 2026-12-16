@@ -11,7 +11,7 @@ class AudioEngine {
   private rainGain?: GainNode
   private fanGain?: GainNode
   private fanOsc?: OscillatorNode
-  private rainNode?: AudioBufferSourceNode
+  private ready = $state(false)
   private trainTimer?: number
 
   constructor() {
@@ -42,13 +42,26 @@ class AudioEngine {
   private ensureContext() {
     if (typeof window === 'undefined' || !('AudioContext' in window)) return null
     if (!this.ctx) {
-      this.ctx = new AudioContext()
+      try {
+        this.ctx = new AudioContext()
+      } catch {
+        return null
+      }
+      const ctx = this.ctx
+      const update = () => (this.ready = ctx.state === 'running')
+      ctx.onstatechange = update
+      update()
       this.master = this.ctx.createGain()
       this.master.gain.value = 0.25
       this.master.connect(this.ctx.destination)
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
     return this.ctx
+  }
+
+  // Restoring an enabled preference still needs a fresh user gesture on reload.
+  unlock() {
+    if (this.enabled && !this.ready) this.ensureContext()
   }
 
   toggle() {
@@ -74,6 +87,8 @@ class AudioEngine {
   }
 
   private silenceAmbience() {
+    clearInterval(this.trainTimer)
+    this.trainTimer = undefined
     if (!this.ctx) return
     const t = this.ctx.currentTime
     this.rainGain?.gain.setTargetAtTime(0, t, 0.15)
@@ -81,7 +96,7 @@ class AudioEngine {
   }
 
   syncAmbience(raining: boolean, slotsUsed: number, activeView: boolean) {
-    if (!this.enabled || !this.ambience || !activeView || document.hidden) {
+    if (!this.enabled || !this.ambience || !this.ready || !activeView || document.hidden) {
       this.silenceAmbience()
       return
     }
@@ -109,7 +124,6 @@ class AudioEngine {
       this.rainGain.gain.value = 0
       src.connect(filter).connect(this.rainGain).connect(this.master)
       src.start()
-      this.rainNode = src
     }
 
     if (!this.fanGain) {
